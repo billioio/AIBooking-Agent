@@ -133,6 +133,7 @@ export class AppsScriptClient {
   readonly #localOrigin: string | undefined;
   readonly #inflight = new Set<AbortController>();
   #owner: string | undefined;
+  #features: ReadonlySet<string> = new Set();
 
   constructor(options: AppsScriptOptions) {
     const url = typeof options.url === "string" ? options.url.trim() : "";
@@ -152,6 +153,14 @@ export class AppsScriptClient {
   /** The owner's e-mail address, as the script reported it in its latest good answer. */
   ownerEmail(): string | undefined {
     return this.#owner;
+  }
+
+  /**
+   * Whether the script said, in its latest good answer, that it can do this (see FEATURES in Code.gs). An older Code.gs says nothing,
+   * so a new app never asks it for something it does not know: that way an app update and a script update can come in any order.
+   */
+  supports(feature: string): boolean {
+    return this.#features.has(feature);
   }
 
   /** Cancels the calls that are still waiting for an answer. */
@@ -254,6 +263,7 @@ export class AppsScriptClient {
       }
       const owner = nonEmpty(data.owner);
       if (owner) this.#owner = owner;
+      this.#features = new Set(Array.isArray(data.features) ? (data.features as unknown[]).filter((name): name is string => typeof name === "string") : []);
       return data;
     }
     throw this.#notTheScript(reply, info);

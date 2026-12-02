@@ -5,6 +5,7 @@ the assistant checks the **shop's Google Calendar**, books a free slot or sugges
 the customer's phone calendar (Google's own invitation) and the owner's Gmail.
 
 > **Want a public link to put in LINE?** Follow **[DEPLOY.md](DEPLOY.md)**: Google Calendar and Gmail setup, a free host, the AI key and LINE, step by step (about 45 minutes, free).
+> **Setting it up for a customer's shop with its own Gmail?** See **[DEPLOY.md, part 5](DEPLOY.md)**.
 
 ```
  LINE (greeting, menu, QR or a chat)       this app                                      your Google account
@@ -29,7 +30,7 @@ the customer's phone calendar (Google's own invitation) and the owner's Gmail.
 | **Suggestions when a time is taken** | the nearest free times that day; if the day is full, the next days that have room; "the soonest", "this weekend afternoon" and "evening" are understood |
 | **An AI that books, safely** | any OpenAI-compatible model with tool calling (Google's free Gemini works), or **guided mode** without any AI key. The model only *proposes*: the customer confirms on a card |
 | **Contact details never reach the AI** | name, phone and e-mail are typed into the card and go straight to the booking. The model sees "booked, code BK-…" and nothing else |
-| **Booking → calendars and e-mail** | the event in your Google Calendar; Google's own invitation to the customer; a notice in your Gmail (reply goes to the customer); *Add to Google Calendar* and *.ics* buttons in the chat; a customer who leaves the e-mail blank is not invited. If your phone's calendar uses another Google account than the script, set `OWNER_CALENDAR_EMAIL` and Google invites that account to **every** booking |
+| **Booking → calendars and e-mail** | the event in your Google Calendar; Google's own invitation to the customer; a notice in your Gmail (reply goes to the customer) that also carries the booking as **`booking.ics`**, to add to your phone's calendar with a reminder; *Add to Google Calendar* and *.ics* buttons in the chat; a customer who leaves the e-mail blank is not invited. If your phone's calendar uses another Google account than the script, set `OWNER_CALENDAR_EMAIL` and Google invites that account to **every** booking |
 | **No double booking** | one booking at a time per shop, a fresh calendar read right before writing, a slot hold in a ledger, and an idempotent calendar event: a retry can never book twice |
 | **Works without any account** | demo calendar + demo e-mail (`.eml` files): you can try everything in two minutes |
 
@@ -84,10 +85,12 @@ A short script in the owner's own Google account ([`google-apps-script/Code.gs`]
 e-mails the owner. The app calls it over https with a shared secret: `APPS_SCRIPT_URL` and `APPS_SCRIPT_SECRET`. No Google Cloud project, no app password, no SMTP (free hosts block it).
 **Set-up: [DEPLOY.md, part 1](DEPLOY.md).** Prove it: `npm run doctor -- --create-test-event` and `npm run doctor -- --send-test you@gmail.com`.
 
-The script can only tell the app when you are busy (no titles), add a booking, e-mail you (and addresses you list) and answer a ping. It checks the secret in constant time, validates everything,
+The script can only tell the app when you are busy (no titles), add a booking, e-mail you (and addresses you list; the notice can carry the booking as a `booking.ics` file) and answer a ping. It checks the secret in constant time, validates everything,
 and limits itself to 60 invitations and 200 bookings a day, so a leaked secret cannot do much.
+Every answer of the script lists what it can do (`features`), and the app only asks for what is listed: an app update and a script update can come in any order, and `npm run doctor` says when the script is older than the app ([DEPLOY.md, *Updating the script*](DEPLOY.md)).
 Customers are invited by **Google Calendar itself**: how the event reaches *their* calendar is decided by their Google setting *Add invitations to my calendar* ([Google's description](https://support.google.com/calendar/answer/13159188)); the chat's buttons work regardless.
-A customer who leaves the e-mail blank is not invited. If *your* phone's calendar uses another Google account than the one that runs the script, set `OWNER_CALENDAR_EMAIL` to it: Google then invites that address to every booking, so each one reaches your phone, whether or not the customer gave an e-mail ([DEPLOY.md, part 1](DEPLOY.md)).
+A customer who leaves the e-mail blank is not invited. If *your* phone's calendar uses another Google account than the one that runs the script, set `OWNER_CALENDAR_EMAIL` to it: Google then invites that address to every booking, whether or not the customer gave an e-mail.
+The event reaches that calendar (and the phone) at once only if the account's *Add invitations to my calendar* setting is *From everyone* (or the sender is known to it); otherwise tap **Yes** in the invitation ([DEPLOY.md, part 1](DEPLOY.md)).
 
 ### Advanced: your own service account (no Apps Script)
 
@@ -123,7 +126,7 @@ On Render, Railway, Zeabur and Koyeb the app finds its own public address, switc
 
 | Check | Command | Covers |
 | --- | --- | --- |
-| 325 automated tests | `npm test` | configuration, shop files, time zones, the availability engine, the ledger, iCalendar output, e-mail against a local SMTP server, the Google Calendar client against a strict fake of Google's OAuth and Calendar API, **the Apps Script bridge: the real `Code.gs` running against a strict imitation of Google's script services and web-app redirects**, Chinese (traditional and simplified) and English parsing (including the starter questions), the guided dialogue, shops with one service (no question about the service, in guided mode and for the AI), the AI tool loop (scripted and deliberately failing, slow or overloaded models), the confirmation flow, the HTTP API and its limits, the outgoing-proxy path, and that `.env.example` holds no secrets |
+| 338 automated tests | `npm test` | configuration, shop files, time zones, the availability engine, the ledger, iCalendar output, e-mail against a local SMTP server, the Google Calendar client against a strict fake of Google's OAuth and Calendar API, **the Apps Script bridge: the real `Code.gs` running against a strict imitation of Google's script services and web-app redirects**, Chinese (traditional and simplified) and English parsing (including the starter questions), the guided dialogue, shops with one service (no question about the service, in guided mode and for the AI), the AI tool loop (scripted and deliberately failing, slow or overloaded models), the confirmation flow, the HTTP API and its limits, the outgoing-proxy path, and that `.env.example` holds no secrets |
 | Whole server, over HTTP | `npm run integration` | the built server + fake Google + local mail: free/busy, taken times, two customers racing for one slot, the event's content, both e-mails, the signed download, the owner's own appointments, a Google outage, a lost answer, English, an OpenAI-compatible model, and the same booking through the Apps Script bridge (16 steps) |
 | Real browser | `npm run e2e` | headless Chrome on a phone-sized screen with LINE's in-app browser identity: the first screen, the four cards, the whole customer journey in Chinese, the menu, the language switch, nothing about the customer kept on the device, dark mode, desktop, a shop with one service (one information card, only a date and a time asked for), no console errors (17 steps; `E2E_CALENDAR=script npm run e2e` runs them through the Apps Script bridge). Screenshots in `docs/screenshots` |
 | Container | a folder laid out like the last stage of the `Dockerfile` | production-only `npm ci`, the build stage's own commands in a clean folder; it starts with only Render's settings, serves the page over its public name, refuses other host names and passes its health check. The same layout ran as a real container (normal user, writable `data/`, Docker health check) with a booking |

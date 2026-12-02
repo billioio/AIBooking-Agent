@@ -4,6 +4,7 @@
 //   npm run secret                                                       print a fresh random secret for APPS_SCRIPT_SECRET
 import { randomBytes } from "node:crypto";
 import { calendarProblems, createBackends } from "../calendar/factory";
+import { buildIcs } from "../calendar/ics";
 import type { NewEvent } from "../calendar/source";
 import { ConfigError, isEmail, loadConfig, type Config } from "../core/config";
 import { createOutboundFetch, describeProxy } from "../core/net";
@@ -13,7 +14,7 @@ import type { BookingDetails, ShopInfo } from "../core/types";
 import { calendarEventId } from "../core/util";
 import { composeCustomerInvite } from "../mail/invite";
 import { explainMailError } from "../mail/mailer";
-import { ownerInviteNotes } from "../mail/service";
+import { calendarFileNote, ownerInviteNotes } from "../mail/service";
 
 const ok = (message: string): void => console.log(`  \x1b[32m✓\x1b[0m ${message}`);
 const warn = (message: string): void => console.log(`  \x1b[33m!\x1b[0m ${message}`);
@@ -68,12 +69,20 @@ async function doctor(argv: string[]): Promise<number> {
     bad(problem);
   }
 
-  // A 15-minute event two days ahead at 03:00, to look at in the calendar. With a guest, Google Calendar e-mails that address its invitation.
-  const writeTestEvent = async (guest?: string): Promise<void> => {
+  // Two days ahead at 03:00 in the first shop's time zone: out of the way of real bookings, and easy to find and delete.
+  const testStart = (): { date: string; start: number } | undefined => {
     const shop = shops[0]!;
     const date = addDays(localNow(shop.timezone).date, 2);
     const start = zonedInstant(shop.timezone, date, 180);
-    if (start === null) return bad("could not work out a test time");
+    return start === null ? undefined : { date, start };
+  };
+
+  // A 15-minute event at that time, to look at in the calendar. With a guest, Google Calendar e-mails that address its invitation.
+  const writeTestEvent = async (guest?: string): Promise<void> => {
+    const shop = shops[0]!;
+    const when = testStart();
+    if (!when) return bad("could not work out a test time");
+    const { date, start } = when;
     const event: NewEvent = {
       id: calendarEventId(shop.id, `TEST-${randomBytes(3).toString("hex")}`),
       summary: "[測試] AI 預約助理連線測試 / connection test (safe to delete)",
@@ -119,6 +128,8 @@ async function doctor(argv: string[]): Promise<number> {
       ok(`the shop's notice goes to ${ownerEmail() ?? "your Gmail"} through the Apps Script bridge; each customer gets Google Calendar's own invitation`);
       if (config.invites.ownerEmails.length === 0) ok(`every booking is written to the calendar of ${ownerEmail() ?? "your Google account"}: a phone signed in to that account shows it by itself. If your phone's Calendar app uses another Google account, set OWNER_CALENDAR_EMAIL to it`);
       for (const note of ownerInviteNotes(shops, config.invites.ownerEmails, ownerEmail())) (note.warn ? warn : ok)(note.text);
+      const file = calendarFileNote(mailer.carriesCalendarFile?.() === true, config.invites.reminderMinutes);
+      (file.warn ? warn : ok)(file.text);
     }
     else warn(`demo mode: invites are saved as .eml files in ${config.mail.outboxDir}. Set APPS_SCRIPT_URL (recommended), or SMTP_USER and SMTP_PASS (a Gmail app password), to send real e-mail.`);
   } catch (error) {
@@ -139,8 +150,31 @@ async function doctor(argv: string[]): Promise<number> {
       const owner = ownerEmail();
       if (owner) {
         try {
-          await mailer.send({ fromName: "AI 預約助理", fromEmail: owner, to: owner, subject: "[測試] AI 預約助理通知 / test notice", text: "This is a test of the notice you receive for every booking.", html: "<p>This is a test of the notice you receive for every booking. 這是每筆預約通知信的測試。</p>" });
-          ok(`sent a test notice to ${owner}`);
+          // With a script that can attach it, the test notice carries a sample booking.ics: the phone side can be tried without a customer.
+          const when = mailer.carriesCalendarFile?.() ? testStart() : undefined;
+          const sample = when
+            ? buildIcs({
+                method: "PUBLISH",
+                uid: `TEST-${randomBytes(3).toString("hex")}@${config.invites.uidDomain}`,
+                sequence: 0,
+                start: new Date(when.start),
+                end: new Date(when.start + 15 * 60_000),
+                stamp: new Date(),
+                summary: "[測試] AI 預約助理 / test booking (safe to delete)",
+                description: "Created by `npm run doctor`. You can delete this event.",
+                reminderMinutes: config.invites.reminderMinutes,
+              })
+            : undefined;
+          await mailer.send({
+            fromName: "AI 預約助理",
+            fromEmail: owner,
+            to: owner,
+            subject: "[測試] AI 預約助理通知 / test notice",
+            text: `This is a test of the notice you receive for every booking.${sample ? " The attached booking.ics is a sample booking (a test event two days from now at 03:00): open it on your phone and choose Add to calendar to see how the file of every booking works, then delete the test event." : ""}`,
+            html: `<p>This is a test of the notice you receive for every booking. 這是每筆預約通知信的測試。</p>${sample ? "<p>The attached booking.ics is a sample booking (a test event two days from now at 03:00): open it on your phone and choose <b>Add to calendar</b>, then delete the test event. 附件 booking.ics 是範例預約：用手機開啟並選「加入行事曆」，確認後請刪除這個測試行程。</p>" : ""}`,
+            ...(sample ? { ics: { method: "PUBLISH" as const, content: sample } } : {}),
+          });
+          ok(`sent a test notice to ${owner}${sample ? ", with a sample booking.ics: open it on your phone and add it to the calendar to see how every booking's file works" : ""}`);
         } catch (error) {
           failures += 1;
           bad(explainMailError(error));

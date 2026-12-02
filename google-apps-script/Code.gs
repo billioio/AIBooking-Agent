@@ -3,8 +3,9 @@
  *
  * What this is: a small web app that runs as YOU. The booking website calls it over HTTPS with a secret. It can only
  * tell the website when your calendar is busy (no event titles), add a booking to your calendar (Google then e-mails
- * the customer the invitation), e-mail YOU a notice, and answer a ping. It cannot change or delete events, read their
- * details, or e-mail anybody but you (and the addresses you list in EXTRA_RECIPIENTS).
+ * the customer the invitation), e-mail YOU a notice (with the booking attached as a calendar file), and answer a ping.
+ * It cannot change or delete events, read their details, or e-mail anybody but you (and the addresses you list in
+ * EXTRA_RECIPIENTS).
  *
  * Setup, about 5 minutes:
  *  1. Go to script.google.com, click "New project", delete the sample code and paste this whole file.
@@ -40,6 +41,9 @@ const VERSION = 1;
 // ---- Nothing below needs to be edited ----
 
 const SERVICE = "ai-booking-bridge";
+// What this script can do on top of the protocol version. Every answer lists it: the booking app only asks for what is listed, so an
+// older script keeps working with a newer app. "ics": a notice can carry the booking as a calendar file (booking.ics).
+const FEATURES = ["ics"];
 // Written in two pieces on purpose: an editor's "Replace all" of the placeholder above must not change this copy.
 const SECRET_PLACEHOLDER = "PASTE-A-LONG-" + "RANDOM-STRING-HERE";
 const MIN_SECRET_LENGTH = 20;
@@ -56,6 +60,9 @@ const MAX_RECIPIENTS = 5;
 const MAX_EXTRA_KEYS = 10;
 const MAX_EXTRA_VALUE = 200;
 const MAX_NAME = 100;
+const MAX_ICS = 20000;
+const ICS_START_RE = /^BEGIN:VCALENDAR\r?\n/;
+const ICS_END_RE = /\r?\nEND:VCALENDAR\r?\n?$/;
 const UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/;
 const EVENT_ID_RE = /^[a-v0-9]{5,64}$/;
 const ZONE_RE = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,2}$/;
@@ -96,7 +103,7 @@ function doPost(e) {
     }
     action = request.action;
     const owner = Session.getEffectiveUser().getEmail();
-    outcome = Object.assign({ ok: true }, ACTIONS[action](request, owner), { owner: owner, version: VERSION });
+    outcome = Object.assign({ ok: true }, ACTIONS[action](request, owner), { owner: owner, version: VERSION, features: FEATURES });
   } catch (error) {
     outcome = failure(error);
   }
@@ -195,11 +202,13 @@ function handleSendMail(request, owner) {
   const replyTo = request.replyTo === undefined || request.replyTo === null ? "" : request.replyTo;
   if (replyTo !== "" && !isEmail(replyTo)) throw refusal("bad_request", "replyTo must be an e-mail address");
   const name = readName(request.name, "name");
+  const ics = readCalendarFile(request.ics);
   if (subject === "") throw refusal("bad_request", "subject is required");
   const message = { to: recipients.join(","), subject: subject, body: text };
   if (html !== "") message.htmlBody = html;
   if (replyTo !== "") message.replyTo = replyTo;
   if (name !== "") message.name = name;
+  if (ics !== "") message.attachments = [Utilities.newBlob(ics, "text/calendar", "booking.ics")];
   try {
     MailApp.sendEmail(message);
   } catch (error) {
@@ -531,6 +540,16 @@ function readName(value, label) {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string" || value.length > MAX_NAME) throw refusal("bad_request", label + " must be text of " + MAX_NAME + " characters at most");
   return value.replace(NAME_NOISE_RE, " ").replace(/\s+/g, " ").trim();
+}
+
+// The booking as an iCalendar file, attached to the owner's notice as booking.ics so a phone calendar can add it. Only its shape is
+// checked here: the notice goes to the owner and to EXTRA_RECIPIENTS only, whatever the file says.
+function readCalendarFile(value) {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value !== "string") throw refusal("bad_request", "ics must be text");
+  if (value.length > MAX_ICS) throw refusal("bad_request", "ics may have " + MAX_ICS + " characters at most");
+  if (!ICS_START_RE.test(value) || !ICS_END_RE.test(value)) throw refusal("bad_request", "ics must be an iCalendar file: BEGIN:VCALENDAR ... END:VCALENDAR");
+  return value;
 }
 
 // "2026-12-01T09:30:00Z" (milliseconds optional) -> epoch milliseconds. Date.UTC would take 30 February or 24:00 for a real time.

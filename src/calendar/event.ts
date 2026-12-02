@@ -98,6 +98,29 @@ export function shopCalendarEntry(shop: ShopInfo, service: ServiceInfo, booking:
   return { summary: zh ? `${label}｜${guest.name}` : `${label} – ${guest.name}`, description: lines.join("\n"), ...(shop.address ? { location: shop.address } : {}) };
 }
 
+// ---------- the owner's copy of a booking, as a calendar file for their phone ----------
+
+/** The iCalUID Google gives an event created with this id: a calendar that already has the event recognises a file with this UID as the same event. */
+export const googleEventUid = (eventId: string): string => `${eventId}@google.com`;
+
+/** What the shop's own calendar shows (see shopCalendarEntry), as a plain calendar file (PUBLISH, "add this event") with a reminder. */
+export function shopIcsEvent(shop: ShopInfo, service: ServiceInfo, booking: BookingDetails, guest: Guest, input: { uid: string; now: Date; reminderMinutes: number }): IcsEvent {
+  const { start, end } = eventTimes(booking);
+  const entry = shopCalendarEntry(shop, service, booking, guest);
+  return {
+    method: "PUBLISH",
+    uid: input.uid,
+    sequence: 0,
+    start,
+    end,
+    stamp: input.now,
+    summary: entry.summary,
+    description: entry.description,
+    ...(entry.location ? { location: entry.location } : {}),
+    reminderMinutes: input.reminderMinutes,
+  };
+}
+
 // ---------- signed download links: stateless, no personal data inside ----------
 
 const sign = (secret: string, payload: string): string => createHmac("sha256", secret).update(payload).digest("base64url");

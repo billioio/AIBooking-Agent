@@ -192,6 +192,9 @@ try {
     await waitFor(() => bridgeStack.bridge.mails.length >= 1, "the owner's notice");
     const [notice] = bridgeStack.bridge.mails;
     assert(bridgeStack.bridge.mails.length === 1 && notice.to.join() === bridgeStack.bridge.owner && notice.replyTo === "ming@example.com" && notice.subject.startsWith("新預約：標準服務｜王小明"), JSON.stringify(notice));
+    const file = notice.attachments?.[0];
+    assert(notice.attachments?.length === 1 && file.name === "booking.ics" && file.contentType === "text/calendar", `the notice carries the booking as booking.ics: ${JSON.stringify(notice.attachments)}`);
+    for (const part of ["METHOD:PUBLISH", `UID:${event.id}@google.com`, "SUMMARY:標準服務｜王小明", `DTSTART:${new Date(taipeiMs(tomorrow, "17:00")).toISOString().replace(/[-:]|\.\d{3}/g, "")}`, "TRIGGER:-PT60M"]) assert(unfold(file.content).includes(part), `${part} in the calendar file`);
     assert(bridgeStack.mails.length === 0, "no e-mail of ours went anywhere else");
   });
   await step("bridge mode: a customer who leaves the e-mail blank is booked, and Google invites the owner's phone-calendar account instead", async () => {
@@ -204,6 +207,10 @@ try {
     const event = bridgeStack.events().find((e) => e.start === taipeiMs(tomorrow, "18:00"));
     assert(event && event.sendUpdates === "all" && event.attendees.some((a) => a.email === "phone@gmail.example" && !a.self && !a.organizer), JSON.stringify(event));
     assert(!event.attendees.some((a) => a.email === "ming@example.com"), "and nobody else is invited");
+    await waitFor(() => bridgeStack.bridge.mails.length >= 2, "the owner's second notice");
+    const second = bridgeStack.bridge.mails[1];
+    const secondFile = second.attachments?.[0];
+    assert(second.subject.startsWith("新預約：標準服務｜陳大文") && second.attachments?.length === 1 && secondFile.name === "booking.ics" && unfold(secondFile.content).includes(`UID:${event.id}@google.com`), `the notice of a booking without an e-mail address carries its file too: ${JSON.stringify(second.attachments)}`);
   });
   await step("bridge mode: no personal data in the server log, and the secret appears nowhere", async () => {
     const log = bridgeStack.logs.chat;
