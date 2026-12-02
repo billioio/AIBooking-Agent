@@ -3,7 +3,7 @@
 export type Lang = "zh-TW" | "en";
 export const isLang = (value: unknown): value is Lang => value === "zh-TW" || value === "en";
 
-/** One bookable service of a shop, for example a 60-minute haircut. */
+/** One bookable service of a shop, for example a 60-minute session. */
 export interface ServiceInfo {
   id: string;
   name: string;
@@ -14,7 +14,7 @@ export interface ServiceInfo {
   /** The same for English-speaking customers ("NT$ 2,400+"); without it `price` is shown. */
   priceEn?: string;
   description?: string;
-  /** Other words customers use for it ("剪頭髮", "haircut"): read by the guided mode and shown to the AI. */
+  /** Other words customers use for it ("標準方案", "standard"): read by the guided mode and shown to the AI. */
   aliases: string[];
 }
 
@@ -31,12 +31,17 @@ export interface DemoBusyRule {
   to: string;
 }
 
-/** A tap-able card on the chat's first screen: its title and the sentence that is sent when it is tapped. */
+/**
+ * A card on the chat's first screen: its title and a line of text. Tapping it sends the text as the customer's message, unless it is
+ * an information card, which only shows the text. An information card of a shop with one service may leave the text out: it then
+ * shows that service's name, minutes and price, so the card can never disagree with the service.
+ */
 export interface StarterConfig {
   title: string;
   titleEn?: string;
-  text: string;
+  text?: string;
   textEn?: string;
+  info?: boolean;
 }
 
 export interface ShopInfo {

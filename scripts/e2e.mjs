@@ -26,13 +26,19 @@ const zhDate = (date) => {
 };
 
 const { step, results } = stepRunner();
+// The live shop's setup: one service, and one information card whose line comes from that service.
+const oneService = (shop) => {
+  shop.services = [{ id: "one-to-one", name: "一對一服務", nameEn: "One-to-one service", durationMinutes: 60, price: "NT$ 800" }];
+  shop.starters = [{ title: "服务与价格", titleEn: "Service & price", info: true }];
+};
 let stack;
+let soloStack;
 let browser;
 let failed = false;
 try {
   console.log("Starting the booking server, a fake Google Calendar and Chrome…\n");
   stack = await startStack({ calendar: calendarMode });
-  stack.busy(tomorrow, "14:00", "17:00", "染髮 林小姐"); // the owner's own appointment, entered in Google Calendar by hand
+  stack.busy(tomorrow, "14:00", "17:00", "加長服務 林小姐"); // the owner's own appointment, entered in Google Calendar by hand
   browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ["--no-sandbox"] });
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-TW", timezoneId: "Asia/Taipei", userAgent: LINE_UA };
   const context = await browser.newContext(phone);
@@ -72,14 +78,14 @@ try {
     await page.goto(`${stack.appBase}/s/${SHOP}?openExternalBrowser=1`);
     await page.locator(".starter").first().waitFor();
     assert((await page.locator("#product").textContent()) === "AI 預約助理", "title in the header");
-    assert((await page.title()) === "晨光美髮｜AI 預約助理", await page.title());
+    assert((await page.title()) === "晨光小舖｜AI 預約助理", await page.title());
     assert((await page.locator("html").getAttribute("lang")) === "zh-TW", "page language");
     assert((await page.locator("#hero-title").textContent()) === "嗨！想預約什麼？", "greeting without a name for a first visit");
-    assert((await page.locator("#hero-intro").textContent()).startsWith("我是「晨光美髮」的 AI 預約助理。"), "intro names the shop");
+    assert((await page.locator("#hero-intro").textContent()).startsWith("我是「晨光小舖」的 AI 預約助理。"), "intro names the shop");
     assert((await page.locator(".starter strong").allTextContents()).join() === "查詢空檔,最快時段,週末下午,服務與價格", "the four cards");
     assert((await page.locator(".starter").first().getAttribute("class")).includes("primary"), "the first card is the highlighted one");
-    assert((await page.locator("#hero-tagline-text").textContent()) === "剪燙染護・設計師一對一", "tagline");
-    assert((await page.locator("#hero-avatar").textContent()) === "💇" && (await page.locator("#logo").textContent()) === "💇", "avatar");
+    assert((await page.locator("#hero-tagline-text").textContent()) === "線上預約・即時確認", "tagline");
+    assert((await page.locator("#hero-avatar").textContent()) === "🛍️" && (await page.locator("#logo").textContent()) === "🛍️", "avatar");
     assert((await page.locator("#input").getAttribute("placeholder")) === "詢問空檔、預約服務……", "placeholder");
     assert((await page.locator("#disclaimer").textContent()) === "AI 可能出錯；預約結果以確認卡片與確認信為準。", "disclaimer");
     assert(await page.locator("#send").isDisabled(), "the send button is off while the box is empty");
@@ -99,13 +105,13 @@ try {
     await waitReply(/我們提供以下服務/);
     assert((await page.locator("#hero").isHidden()), "the first screen steps aside once the chat starts");
     const menu = await lastBot().textContent();
-    for (const line of ["• 剪髮・60 分鐘・NT$ 800", "• 染髮・120 分鐘・NT$ 2,400 起", "• 燙髮・150 分鐘・NT$ 3,000 起"]) assert(menu.includes(line), `the price list lacks "${line}": ${menu}`);
-    assert((await chipTexts()).join() === "剪髮,染髮,護髮,燙髮", `service chips: ${await chipTexts()}`);
+    for (const line of ["• 標準服務・60 分鐘・NT$ 800", "• 加長服務・120 分鐘・NT$ 2,400 起", "• 尊榮服務・150 分鐘・NT$ 3,000 起"]) assert(menu.includes(line), `the price list lacks "${line}": ${menu}`);
+    assert((await chipTexts()).join() === "標準服務,加長服務,專屬顧問,尊榮服務", `service chips: ${await chipTexts()}`);
   });
 
   await step("tap a service and a day: only the times that are free in the shop's calendar are offered", async () => {
-    await chip("剪髮").click();
-    await waitReply(/想預約哪一天的「剪髮」/);
+    await chip("標準服務").click();
+    await waitReply(/想預約哪一天的「標準服務」/);
     assert((await chipTexts()).slice(0, 2).join() === "今天,明天", `day chips: ${await chipTexts()}`);
     await chip("明天").click();
     await waitReply(/有以下空檔/);
@@ -128,7 +134,7 @@ try {
     const card = page.locator(".card.proposal");
     await card.waitFor();
     const text = await card.textContent();
-    for (const part of ["確認預約", "晨光美髮", "剪髮（60 分鐘）", `${zhDate(tomorrow)} · 17:00–18:00`, "NT$ 800", "台北市大安區忠孝東路四段 1 號 3 樓"]) assert(text.includes(part), `the card lacks "${part}": ${text}`);
+    for (const part of ["確認預約", "晨光小舖", "標準服務（60 分鐘）", `${zhDate(tomorrow)} · 17:00–18:00`, "NT$ 800", "台北市大安區忠孝東路四段 1 號 3 樓"]) assert(text.includes(part), `the card lacks "${part}": ${text}`);
     assert(!text.includes("GMT"), "no time zone note for a customer in the shop's own time zone");
     await shot("04-card");
   });
@@ -141,7 +147,7 @@ try {
   await step("a second customer is offered the same time while the first is still filling in the card", async () => {
     await otherPage.goto(`${stack.appBase}/s/${SHOP}`);
     await otherPage.locator(".starter").first().waitFor();
-    await say("明天下午五點剪髮", otherPage);
+    await say("明天下午五點標準服務", otherPage);
     await otherPage.locator(".card.proposal").waitFor();
   });
 
@@ -169,11 +175,11 @@ try {
     code = (await booked.locator(".badge").textContent()).replace("預約成功 · ", "").trim();
     assert(/^BK-[A-Z0-9]{6}$/.test(code), `booking code ${code}`);
     const bubble = await lastBot().textContent();
-    assert(bubble.startsWith(`預約成功！「剪髮」${zhDate(tomorrow)} 17:00，預約編號 ${code}。`), bubble);
-    assert((await booked.textContent()).includes("剪髮｜") && (await booked.textContent()).includes("17:00–18:00"), "booking summary");
+    assert(bubble.startsWith(`預約成功！「標準服務」${zhDate(tomorrow)} 17:00，預約編號 ${code}。`), bubble);
+    assert((await booked.textContent()).includes("標準服務｜") && (await booked.textContent()).includes("17:00–18:00"), "booking summary");
     const google = await booked.getByRole("link", { name: "加入 Google 日曆" }).getAttribute("href");
     assert(google.startsWith("https://calendar.google.com/calendar/render?action=TEMPLATE"), google);
-    assert(new URL(google).searchParams.get("text") === "晨光美髮｜剪髮", google);
+    assert(new URL(google).searchParams.get("text") === "晨光小舖｜標準服務", google);
     assert(new URL(google).searchParams.get("dates") === `${new Date(taipeiMs(tomorrow, "17:00")).toISOString().replace(/[-:]|\.\d{3}/g, "")}/${new Date(taipeiMs(tomorrow, "18:00")).toISOString().replace(/[-:]|\.\d{3}/g, "")}`, google);
     const icsHref = await booked.getByRole("link", { name: /\.ics/ }).getAttribute("href");
     const ics = await page.evaluate((url) => fetch(url).then((r) => r.text()), icsHref);
@@ -194,7 +200,7 @@ try {
       assert(mail && /METHOD:REQUEST/.test(calendarOf(mail)) && calendarOf(mail).includes(`UID:${code}@`), "the customer's invite");
     }
     const [event] = stack.events();
-    assert(stack.events().length === 1 && event.summary === "剪髮｜王小明" && event.start === taipeiMs(tomorrow, "17:00"), JSON.stringify(event));
+    assert(stack.events().length === 1 && event.summary === "標準服務｜王小明" && event.start === taipeiMs(tomorrow, "17:00"), JSON.stringify(event));
   });
 
   await step("the second customer, who saw the same time, is told it has just gone and gets other times", async () => {
@@ -217,7 +223,7 @@ try {
     await page.reload();
     await page.locator(".card.booking").waitFor();
     assert((await page.locator(".card.booking .badge").textContent()).includes(code), "booking card restored");
-    await say("明天下午六點剪髮");
+    await say("明天下午六點標準服務");
     const card = page.locator(".card.proposal");
     await card.waitFor();
     assert((await card.locator("input[name=name]").inputValue()) === "王小明", "name remembered");
@@ -232,7 +238,7 @@ try {
   await step("the menu switches the page to English, and a new chat greets the returning customer by name in English", async () => {
     await page.locator("#menu-button").click();
     await page.locator("#drawer-lang").click();
-    assert((await page.locator("#drawer-new").textContent()) === "New chat" && (await page.locator("#drawer-shop").textContent()) === "Morning Light Hair Studio", "menu");
+    assert((await page.locator("#drawer-new").textContent()) === "New chat" && (await page.locator("#drawer-shop").textContent()) === "Morning Light Shop", "menu");
     assert((await page.locator("#input").getAttribute("placeholder")) === "Ask about free times or book…", "placeholder");
     assert((await page.locator(".card.booking .badge").textContent()).startsWith("Booked · BK-"), "the booking card follows the language");
     await page.locator("#drawer-new").click();
@@ -240,7 +246,7 @@ try {
     await drawerClosed();
     assert((await page.locator("#hero-title").textContent()) === "Hi 王小明! What would you like to book?", await page.locator("#hero-title").textContent());
     assert((await page.locator(".starter strong").allTextContents()).join() === "Check availability,Earliest time,Weekend afternoon,Services & prices", "English cards");
-    assert((await page.locator("#hero-tagline-text").textContent()).startsWith("Cuts, colour, perms and care"), "English tagline");
+    assert((await page.locator("#hero-tagline-text").textContent()).startsWith("Online booking"), "English tagline");
     await shot("08-english");
     await page.locator("#menu-button").click();
     await page.locator("#drawer-lang").click();
@@ -294,6 +300,60 @@ try {
     await desktop.close();
   });
 
+  await step("a shop with one service: the first screen is one information card, and only a date and a time are asked for", async () => {
+    soloStack = await startStack({ calendar: calendarMode, editShop: oneService });
+    const solo = await browser.newContext(phone);
+    // the server needs a moment to open a chat (it reads the calendar first): the first screen must not wait for it
+    let opened = 0;
+    let answered = false;
+    await solo.route("**/api/sessions", async (route) => {
+      opened += 1;
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      answered = true;
+      await route.continue();
+    });
+    const soloPage = await solo.newPage();
+    soloPage.setDefaultTimeout(10000);
+    watch(soloPage);
+    await soloPage.goto(`${soloStack.appBase}/s/${SHOP}`);
+    await soloPage.locator(".starter").first().waitFor();
+    assert(!answered, "the first screen is complete before the server has opened the chat");
+    assert((await soloPage.locator(".starter").count()) === 1 && (await soloPage.locator("button.starter").count()) === 0, "one card, and it is not a button");
+    assert((await soloPage.locator(".starter").evaluate((el) => el.tagName)) === "DIV", "an information card is not a button");
+    assert((await soloPage.locator(".starter strong").textContent()) === "服务与价格", "the card's title, as the owner wrote it");
+    assert((await soloPage.locator(".starter > span").textContent()) === "一對一服務・60 分鐘・NT$ 800", "the card's line comes from the service");
+    const [card, row] = await Promise.all([soloPage.locator(".starter").boundingBox(), soloPage.locator("#starters").boundingBox()]);
+    assert(Math.abs(card.width - row.width) < 1, `the lone card takes the whole row (${card.width}px of ${row.width}px)`);
+    assert((await soloPage.locator("#hero-title").textContent()) === "嗨！想預約什麼時候？", "the greeting asks when, not what");
+    const intro = await soloPage.locator("#hero-intro").textContent();
+    assert(intro.includes("日期與時間") && !intro.includes("服務"), intro);
+    assert((await soloPage.locator("#input").getAttribute("placeholder")) === "輸入想預約的日期與時間……", "the box asks for a date and a time");
+    await soloPage.locator(".starter").click();
+    await soloPage.waitForTimeout(300);
+    assert((await soloPage.locator(".msg.user").count()) === 0 && (await soloPage.locator("#hero").isVisible()), "tapping an information card sends nothing");
+    await soloPage.screenshot({ path: `${shots}/15-one-service.png` });
+
+    // typed while the chat is still being opened: the message joins that chat, and is not lost when it arrives
+    assert(!answered, "the chat is still being opened");
+    await say("明天下午2點30分", soloPage);
+    const proposal = soloPage.locator(".card.proposal");
+    await proposal.waitFor();
+    assert(opened === 1, `the message joined the chat that was being opened (${opened} chats were opened)`);
+    assert((await soloPage.locator(".msg.user .bubble").allTextContents()).join() === "明天下午2點30分", "the customer's message is still on the screen");
+    const text = await proposal.textContent();
+    for (const part of ["一對一服務（60 分鐘）", `${zhDate(tomorrow)} · 14:30–15:30`, "NT$ 800"]) assert(text.includes(part), `the card lacks "${part}": ${text}`);
+    const said = (await soloPage.locator(".msg.bot .bubble").allTextContents()).join("\n");
+    assert(!/哪一項服務|不確定/.test(said), `the service was asked about: ${said}`);
+    await soloPage.screenshot({ path: `${shots}/16-one-service-card.png` });
+    await proposal.locator("input[name=name]").fill("王小明");
+    await proposal.locator("input[name=phone]").fill("0912 345 678");
+    await proposal.getByRole("button", { name: "確認預約" }).click();
+    await soloPage.locator(".card.booking").waitFor();
+    const [event] = soloStack.events();
+    assert(soloStack.events().length === 1 && event.summary === "一對一服務｜王小明" && event.start === taipeiMs(tomorrow, "14:30"), JSON.stringify(event));
+    await solo.close();
+  });
+
   await step("an unknown shop link says so instead of breaking", async () => {
     const lost = await context.newPage(); // not watched: the browser itself logs the 404 of this page as a console error
     const response = await lost.goto(`${stack.appBase}/s/no-such-shop`);
@@ -307,9 +367,11 @@ try {
 } catch {
   failed = true;
   stack?.printLogs();
+  soloStack?.printLogs();
 } finally {
   await browser?.close();
   await stack?.stop();
+  await soloStack?.stop();
 }
 console.log(failed ? "\n\x1b[31mBrowser e2e FAILED\x1b[0m" : `\n\x1b[32mAll ${results.length} browser steps passed.\x1b[0m  Screenshots: ${shots}`);
 process.exit(failed ? 1 : 0);

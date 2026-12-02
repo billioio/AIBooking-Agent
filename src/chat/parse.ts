@@ -1,8 +1,9 @@
-// Reads dates, times and the wanted service out of free text: Traditional Chinese (with the common Simplified variants) and English.
+// Reads dates, times and the wanted service out of free text: Traditional and Simplified Chinese, and English.
 // Used by the guided mode, the dialogue that works without an AI model. Pure functions: no I/O, no state.
 import { addDays, isValidDate, weekdayOf } from "../core/time";
 import type { DayPart } from "../core/availability";
 import type { ServiceInfo } from "../core/types";
+import { matchForm } from "./chinese";
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
@@ -219,7 +220,7 @@ export const normalizeText = (text: string): string =>
 
 const hasCjk = (text: string): boolean => /[\u3400-\u9fff]/.test(text);
 
-// The words of a Latin term occur in the text one after another; "hair cut" also counts as "haircut".
+// The words of a Latin term occur in the text one after another; "check up" also counts as "checkup".
 function latinMatch(textWords: string[], term: string): boolean {
   const words = term.split(" ");
   for (let i = 0; i + words.length <= textWords.length; i += 1) if (words.every((w, k) => textWords[i + k] === w)) return true;
@@ -231,7 +232,8 @@ function latinMatch(textWords: string[], term: string): boolean {
 /** The services the text names (by name, English name or alias). Only the ones matched by the longest term are returned. */
 export function matchService(text: string, services: ServiceInfo[]): ServiceInfo[] {
   const normalized = normalizeText(text);
-  const squashed = normalized.replace(/\s+/g, "");
+  // Chinese is compared in one script (and 剪發 counts as 剪髮), on both sides: a customer may type 剪发 for a shop that writes 剪髮, or the other way round.
+  const squashed = matchForm(normalized.replace(/\s+/g, ""));
   const words = normalized.split(" ").filter(Boolean);
   const found: Array<{ service: ServiceInfo; length: number }> = [];
   for (const service of services) {
@@ -239,7 +241,7 @@ export function matchService(text: string, services: ServiceInfo[]): ServiceInfo
     for (const raw of [service.name, service.nameEn, ...service.aliases]) {
       const term = raw ? normalizeText(raw) : "";
       if (!term) continue;
-      const compact = term.replace(/\s+/g, "");
+      const compact = matchForm(term.replace(/\s+/g, ""));
       const hit = hasCjk(term) ? squashed.includes(compact) : latinMatch(words, term);
       if (hit) best = Math.max(best, compact.length);
     }

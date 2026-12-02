@@ -29,6 +29,8 @@ const MAX_INPUT_CHARS = 800;
 const MAX_TURNS_PER_CHAT = 60;
 const INVITE_WAIT_MS = 8000;
 const DAY_MS = 86_400_000;
+// After the AI service has failed once, chats are answered in guided mode for this long before the AI is tried again.
+const AI_PAUSE_MS = 60_000;
 
 export interface ChatDeps {
   config: Config;
@@ -94,6 +96,7 @@ export class ChatService {
   private readonly emailLimiter: RateLimiter;
   private readonly llmLimiter: RateLimiter;
   private llmCapLogged = "";
+  private aiPausedUntil = 0;
 
   constructor(private readonly deps: ChatDeps) {
     this.emailLimiter = new RateLimiter(deps.config.rateLimit.bookingsPerEmailPerDay, DAY_MS);
@@ -194,17 +197,20 @@ export class ChatService {
       const started = Date.now();
       let result: TurnResult;
       try {
-        if (session.brain === "llm" && this.deps.llm && this.llmBudgetLeft()) {
+        if (session.brain === "llm" && this.deps.llm && this.aiReady()) {
+          const mark = session.history.length;
           try {
             result = await this.llmTurn(session, this.deps.llm, text);
           } catch (error) {
             if (!(error instanceof LlmError)) throw error;
-            this.deps.log.warn("AI service failed, switching this chat to guided mode", { error: error.message });
-            session.brain = "guided";
-            result = { ...(await this.guidedReply(session, text)), notice: M.aiDown(error.message) };
+            session.history.length = mark; // the half-finished AI turn is forgotten: the guided answer takes its place
+            this.pauseAi(error);
+            result = { ...(await this.guidedReply(session, text)), notice: M.aiDown };
+            this.rememberGuided(session, text, result.text);
           }
         } else {
           result = await this.guidedReply(session, text);
+          this.rememberGuided(session, text, result.text);
         }
       } catch (error) {
         if (!(error instanceof CalendarUnavailableError)) throw error;
@@ -231,6 +237,25 @@ export class ChatService {
     return false;
   }
 
+  // The pause comes first so that a message answered in guided mode does not use up one of the day's AI answers.
+  private aiReady(): boolean {
+    return this.now().getTime() >= this.aiPausedUntil && this.llmBudgetLeft();
+  }
+
+  // One failed call means the AI service is overloaded or down. For a minute every chat is answered in guided mode at once, instead of
+  // each customer waiting for a call that is likely to fail as well.
+  private pauseAi(error: LlmError): void {
+    this.aiPausedUntil = this.now().getTime() + AI_PAUSE_MS;
+    this.deps.log.warn("AI service failed: guided mode for the next minute", { error: error.message });
+  }
+
+  // Keeps the AI's picture of the conversation complete: it will know what was said, and answered, while it was not asked.
+  private rememberGuided(session: Session, text: string, answer: string): void {
+    if (!this.deps.llm || session.brain !== "llm") return;
+    session.history.push({ role: "user", content: text }, { role: "assistant", content: answer });
+    trimHistory(session.history);
+  }
+
   private async guidedReply(session: Session, text: string): Promise<TurnResult> {
     const reply = await guidedTurn(session.guided, text, this.ctx(session));
     if (reply.proposal) session.proposal = reply.proposal;
@@ -243,9 +268,11 @@ export class ChatService {
     trimHistory(session.history);
     const turn: TurnState = {};
     const toolContext = { ...this.ctx(session), turn, log: this.deps.log };
+    // One customer message may take the model several calls; together they get this long, then the message is answered in guided mode.
+    const signal = AbortSignal.timeout(this.deps.config.llm.turnTimeoutMs);
     let answer: string | undefined;
     for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-      const reply = await llm.complete([{ role: "system", content: systemPrompt(session.shop, this.now(), session.lang) }, ...session.history], TOOL_SPECS);
+      const reply = await llm.complete([{ role: "system", content: systemPrompt(session.shop, this.now(), session.lang) }, ...session.history], TOOL_SPECS, { signal });
       session.history.push(reply);
       if (!reply.tool_calls?.length) {
         answer = reply.content?.trim() || undefined;
@@ -254,6 +281,14 @@ export class ChatService {
       for (const call of reply.tool_calls) {
         const result = await executeTool(call.function.name, call.function.arguments, toolContext);
         session.history.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
+      }
+      if (turn.proposal) {
+        // The confirmation card is on the screen and the customer's next step is to tap Confirm: one more model call only to word the
+        // sentence above the card would just make them wait.
+        const card = this.proposalView(session, turn.proposal);
+        answer = M.proposalReady(card.serviceName, card.dateLabel, card.timeLabel, card.durationMinutes);
+        session.history.push({ role: "assistant", content: answer });
+        break;
       }
     }
     if (turn.proposal) session.proposal = turn.proposal;
@@ -435,12 +470,13 @@ export class ChatService {
     const session = this.get(sessionId);
     if (!session || session.proposal?.id !== proposalId) return { ok: false, text: "", suggestions: [] };
     const M = messages[session.lang];
+    const text = M.dismissed(session.shop.services.length === 1);
     session.proposal = undefined;
     session.guided.time = undefined;
     session.guided.awaiting = "time";
     session.history.push({ role: "user", content: "[app] The customer closed the confirmation card without booking." });
-    session.history.push({ role: "assistant", content: M.dismissed });
-    return { ok: true, text: M.dismissed, suggestions: [M.chips.otherTime, M.chips.otherDay, M.chips.startOver] };
+    session.history.push({ role: "assistant", content: text });
+    return { ok: true, text, suggestions: [M.chips.otherTime, M.chips.otherDay, M.chips.startOver] };
   }
 
   /** Sends a failed invite again (a sent one is never sent twice). */

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ServiceInfo } from "../core/types";
+import { sampleShops } from "../core/shops";
 import { isChangeIntent, isEarliestIntent, isGreeting, isMenuIntent, isResetIntent, matchService, normalizeText, parseDate, parseDayPart, parseTime, parseWeekend, resolveTime, timeCandidates, zhToInt } from "../chat/parse";
 
 // 2026-12-01 is a Tuesday: Wed 12-02, Thu 12-03, Fri 12-04, Sat 12-05, Sun 12-06, Mon 12-07.
@@ -25,7 +26,7 @@ test("dates: today, tomorrow and the days after, in Chinese", () => {
     ["今天", TODAY], ["今日", TODAY], ["今晚", TODAY], ["今早", TODAY],
     ["明天", "2026-12-02"], ["明日", "2026-12-02"], ["明晚", "2026-12-02"], ["明早", "2026-12-02"],
     ["後天", "2026-12-03"], ["后天", "2026-12-03"], ["大後天", "2026-12-04"], ["大后天", "2026-12-04"],
-    ["我想預約明天下午三點剪髮", "2026-12-02"],
+    ["我想預約明天下午三點標準服務", "2026-12-02"],
   ]);
 });
 
@@ -58,14 +59,14 @@ test("dates: month and day, full dates and days of the month", () => {
 });
 
 test("dates: times and other numbers are not dates", () => {
-  dates([["晚上7點", undefined], ["19:00", undefined], ["7:30", undefined], ["剪髮", undefined], ["我要 2 位", undefined], ["", undefined], ["你好", undefined], ["下午三點半", undefined]]);
+  dates([["晚上7點", undefined], ["19:00", undefined], ["7:30", undefined], ["標準服務", undefined], ["我要 2 位", undefined], ["", undefined], ["你好", undefined], ["下午三點半", undefined]]);
 });
 
 test("dates: English, as before", () => {
   dates([
     ["2026-12-25", "2026-12-25"], ["tomorrow", "2026-12-02"], ["tmrw at 7", "2026-12-02"], ["today", TODAY], ["tonight", TODAY], ["day after tomorrow", "2026-12-03"],
     ["5 dec", "2026-12-05"], ["dec 5", "2026-12-05"], ["5th of December", "2026-12-05"], ["Fri 5 Dec", "2026-12-05"], ["Sat 5 Dec 2026", "2026-12-05"], ["3 jan", "2027-01-03"],
-    ["friday", "2026-12-04"], ["next friday", "2026-12-04"], ["on monday", "2026-12-07"], ["this tuesday", TODAY], ["tuesday", "2026-12-08"], ["2026-02-30", undefined], ["a haircut please", undefined],
+    ["friday", "2026-12-04"], ["next friday", "2026-12-04"], ["on monday", "2026-12-07"], ["this tuesday", TODAY], ["tuesday", "2026-12-08"], ["2026-02-30", undefined], ["a standard service please", undefined],
   ]);
 });
 
@@ -125,7 +126,7 @@ test("times: English, as before", () => {
 
 test("times: a bare number is a time only when a time was asked for", () => {
   times([["19", { hour: 19, minute: 0 }], ["7", { hour: 7, minute: 0 }], ["7:30", { hour: 7, minute: 30 }], ["七", { hour: 7, minute: 0 }]], true);
-  times([["19", undefined], ["7", undefined], ["我要 2 位", undefined], ["5號", undefined], ["12月5日", undefined], ["第3個", undefined], ["剪髮", undefined], ["", undefined]]);
+  times([["19", undefined], ["7", undefined], ["我要 2 位", undefined], ["5號", undefined], ["12月5日", undefined], ["第3個", undefined], ["標準服務", undefined], ["", undefined]]);
   times([["我要 2 位", undefined], ["5號", undefined], ["12月5日", undefined], ["第3個", undefined]], true);
 });
 
@@ -153,6 +154,7 @@ test("time candidates: the likely readings of an unmarked hour, and resolving ag
 });
 
 const service = (id: string, name: string, nameEn: string | undefined, aliases: string[]): ServiceInfo => ({ id, name, nameEn, durationMinutes: 60, aliases });
+// A hair salon's menu exercises the matching rules well: other names, longer names, the spellings 髮 and 發, simplified 发.
 const SERVICES = [
   service("cut", "剪髮", "Haircut", ["剪頭髮", "haircut"]),
   service("color", "染髮", "Hair colouring", ["染頭髮"]),
@@ -180,26 +182,52 @@ test("services: matched by name, English name or alias, longest match first", ()
   assert.deepEqual(ids("洗剪髮", [service("a", "剪髮", undefined, []), service("b", "洗剪髮", undefined, [])]), ["b"], "the longer name wins");
 });
 
+test("services: the sample shop's names, English names and other names all find their service", () => {
+  const sample = sampleShops()[0]!.services;
+  const of = (text: string): string[] => ids(text, sample);
+  assert.deepEqual(of("我想預約標準服務"), ["standard"]);
+  assert.deepEqual(of("加長方案"), ["extended"], "another name for the service");
+  assert.deepEqual(of("a long session please"), ["extended"]);
+  assert.deepEqual(of("an advisor"), ["advisory"]);
+  assert.deepEqual(of("尊榮服務"), ["premium"]);
+  assert.deepEqual(of("Premium service tomorrow"), ["premium"]);
+  assert.deepEqual(of("標準服務加專屬顧問"), ["standard", "advisory"], "two services named in one message");
+  assert.deepEqual(of("我想預約服務"), [], "the word 服務 alone names no service");
+  assert.deepEqual(of("service"), []);
+});
+
+test("services: simplified Chinese, the spelling 剪發 and a shop that writes simplified all match each other", () => {
+  assert.deepEqual(ids("我想剪头发"), ["cut"]);
+  assert.deepEqual(ids("剪发"), ["cut"]);
+  assert.deepEqual(ids("剪發"), ["cut"], "the common spelling in Taiwan");
+  assert.deepEqual(ids("染发加护发"), ["color", "treatment"]);
+  const simplifiedShop = [service("cut", "剪发", undefined, []), service("perm", "烫发", undefined, ["电烫"])];
+  assert.deepEqual(ids("我想剪髮", simplifiedShop), ["cut"], "traditional text, simplified service name");
+  assert.deepEqual(ids("燙髮", simplifiedShop), ["perm"]);
+  assert.deepEqual(ids("電燙", simplifiedShop), ["perm"]);
+  assert.deepEqual(ids("你好", simplifiedShop), []);
+});
+
 test("intents: starting over, changing a booking and greeting", () => {
   for (const text of ["重新開始", "重來", "算了", "不用了", "先不要", "取消", "start over", "Start again!", "never mind", "reset", "我想重新開始", "重新開始吧", "new booking"]) assert.equal(isResetIntent(text), true, text);
-  for (const text of ["我想預約明天", "我要重新開始預約一個明天下午的時段，謝謝你", "取消預約", "hello", "start the haircut"]) assert.equal(isResetIntent(text), false, text);
+  for (const text of ["我想預約明天", "我要重新開始預約一個明天下午的時段，謝謝你", "取消預約", "hello", "start the service"]) assert.equal(isResetIntent(text), false, text);
   for (const text of ["取消預約", "我要取消我的預約", "取消訂位", "改期", "改時間", "更改預約", "修改預約", "改預約", "換時間", "延期", "退訂", "cancel my booking", "I need to cancel my appointment", "change my booking", "reschedule", "Move my booking to Friday"]) assert.equal(isChangeIntent(text), true, text);
-  for (const text of ["我想預約明天", "預約剪髮", "I want to book an appointment", "a haircut tomorrow", "change the time please", "其他時間", "換一天"]) assert.equal(isChangeIntent(text), false, text);
+  for (const text of ["我想預約明天", "預約標準服務", "I want to book an appointment", "a standard service tomorrow", "change the time please", "其他時間", "換一天"]) assert.equal(isChangeIntent(text), false, text);
   for (const text of ["你好", "您好!", "哈囉", "嗨", "hi", "Hello!", "hey", "早安", "good morning"]) assert.equal(isGreeting(text), true, text);
-  for (const text of ["你好我想剪髮", "hi there I want a haircut", "剪髮", ""]) assert.equal(isGreeting(text), false, text);
+  for (const text of ["你好我想預約標準服務", "hi there I want a standard service", "標準服務", ""]) assert.equal(isGreeting(text), false, text);
 });
 
 test("normalizeText folds case, full-width forms and punctuation", () => {
   assert.equal(normalizeText("Shampoo & Cut！"), "shampoo and cut");
-  assert.equal(normalizeText("剪髮（60 分鐘）"), "剪髮 60 分鐘");
+  assert.equal(normalizeText("標準服務（60 分鐘）"), "標準服務 60 分鐘");
   assert.equal(normalizeText("ＡＢＣ"), "abc");
 });
 
 test("a part of the day", () => {
   const cases: Array<[string, string | undefined]> = [
-    ["這個週末下午有空檔嗎？想燙髮", "afternoon"], ["明天早上", "morning"], ["上午", "morning"], ["今晚", "evening"], ["晚上七點以後", "evening"], ["中午", "noon"],
+    ["這個週末下午有空檔嗎？想預約尊榮服務", "afternoon"], ["明天早上", "morning"], ["上午", "morning"], ["今晚", "evening"], ["晚上七點以後", "evening"], ["中午", "noon"],
     ["this afternoon", "afternoon"], ["Saturday morning", "morning"], ["in the evening", "evening"], ["tonight", "evening"],
-    ["最早什麼時候可以染髮", undefined], ["剪髮", undefined], ["早安", undefined], ["", undefined],
+    ["最早什麼時候可以預約加長服務", undefined], ["標準服務", undefined], ["早安", undefined], ["", undefined],
   ];
   for (const [text, expected] of cases) assert.equal(parseDayPart(text), expected, text);
 });
@@ -217,8 +245,8 @@ test("weekends: this one, the next one, and when today is already in it", () => 
 });
 
 test("intents: the soonest time, and questions about services and prices", () => {
-  for (const text of ["最快什麼時候可以染髮？", "最早的時段", "盡快", "越快越好", "最近有空的時段", "什麼時候有空", "哪天有空", "earliest time for hair colouring", "What's the soonest?", "ASAP please", "first available", "next available slot"]) assert.equal(isEarliestIntent(text), true, text);
-  for (const text of ["我想預約這週六下午 2 點剪髮，有空檔嗎？", "明天下午三點剪髮", "週六有空嗎", "我想剪髮", "tomorrow at 3pm", "最近很忙"]) assert.equal(isEarliestIntent(text), false, text);
-  for (const text of ["有哪些服務和價格？", "價格", "剪髮多少錢", "服務項目", "價目表", "染髮要多久", "What services and prices do you have?", "how much is a perm", "price list", "menu", "how long does a colour take"]) assert.equal(isMenuIntent(text), true, text);
-  for (const text of ["我想預約這週六下午 2 點剪髮，有空檔嗎？", "預約服務", "明天", "hello", "I'd like a haircut", "這個週末下午有空檔嗎？想燙髮"]) assert.equal(isMenuIntent(text), false, text);
+  for (const text of ["最快什麼時候可以預約？", "最早的時段", "盡快", "越快越好", "最近有空的時段", "什麼時候有空", "哪天有空", "earliest time for the extended service", "What's the soonest?", "ASAP please", "first available", "next available slot"]) assert.equal(isEarliestIntent(text), true, text);
+  for (const text of ["我想預約這週六下午 2 點的標準服務，有空檔嗎？", "明天下午三點標準服務", "週六有空嗎", "我想預約標準服務", "tomorrow at 3pm", "最近很忙"]) assert.equal(isEarliestIntent(text), false, text);
+  for (const text of ["有哪些服務和價格？", "價格", "標準服務多少錢", "服務項目", "價目表", "加長服務要多久", "What services and prices do you have?", "how much is the premium service", "price list", "menu", "how long does the extended service take"]) assert.equal(isMenuIntent(text), true, text);
+  for (const text of ["我想預約這週六下午 2 點的標準服務，有空檔嗎？", "預約服務", "明天", "hello", "I'd like a standard service", "這個週末下午有空檔嗎？想預約尊榮服務"]) assert.equal(isMenuIntent(text), false, text);
 });

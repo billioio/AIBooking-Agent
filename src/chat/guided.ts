@@ -6,6 +6,7 @@ import { addDays, formatClock, formatDate } from "../core/time";
 import type { Lang, ServiceInfo, ShopInfo } from "../core/types";
 import { findService, type BookingService } from "../booking/service";
 import { messages } from "./messages";
+import { toTraditional } from "./chinese";
 import { isChangeIntent, isEarliestIntent, isGreeting, isMenuIntent, isResetIntent, matchService, parseDate, parseDayPart, parseTime, parseWeekend, resolveTime, timeCandidates, type ParsedTime, type Weekend } from "./parse";
 import { buildProposal, dayChips, dayOptionsText, type Proposal } from "./proposals";
 
@@ -115,7 +116,8 @@ async function weekendReply(state: GuidedState, weekend: Weekend, service: Servi
 export async function guidedTurn(state: GuidedState, input: string, ctx: GuidedContext): Promise<GuidedReply> {
   const { shop, booking, lang } = ctx;
   const M = messages[lang];
-  const text = input.trim();
+  // A customer may type Simplified Chinese (标准服务, 预约, 2点30分): everything below is written for the traditional forms.
+  const text = toTraditional(input.trim());
   const single = shop.services.length === 1 ? shop.services[0]! : undefined;
 
   if (isChip(text, "startOver") || isResetIntent(text)) {
@@ -142,7 +144,8 @@ export async function guidedTurn(state: GuidedState, input: string, ctx: GuidedC
   const today = booking.today(shop);
   const dateInText = parseDate(text, today);
   const clockInText = parseTime(text, state.awaiting === "time");
-  const named = matchService(text, shop.services);
+  // A shop with one service has nothing to choose: its words are not looked for, whatever the customer names is that service.
+  const named = single ? [] : matchService(text, shop.services);
   const asksEarliest = isEarliestIntent(text);
   const weekend = parseWeekend(text, today);
   const part = clockInText ? undefined : parseDayPart(text);

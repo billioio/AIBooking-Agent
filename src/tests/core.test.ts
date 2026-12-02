@@ -47,10 +47,10 @@ test("shops: the built-in sample parses and matches config/shops.example.json", 
   assert.deepEqual(
     shop!.services.map((s) => [s.id, s.durationMinutes]),
     [
-      ["cut", 60],
-      ["color", 120],
-      ["treatment", 45],
-      ["perm", 150],
+      ["standard", 60],
+      ["extended", 120],
+      ["advisory", 45],
+      ["premium", 150],
     ],
   );
   assert.ok(shop!.hours.every((ranges) => ranges.length === 1 && ranges[0]!.open === 600 && ranges[0]!.close === 1200));
@@ -74,6 +74,32 @@ test("shops: every problem is reported at once", () => {
     for (const expected of ["id", "name is required", "time zone", "durationMinutes", "invalid range", "not a day", "notifyEmail", "slotStepMinutes", "used twice", "overlapping"]) assert.ok(text.includes(expected), `missing "${expected}" in:\n${text}`);
   }
   assert.throws(() => parseShops({ shops: [] }), ShopsError);
+});
+
+test("shops: an information card of a shop with one service may leave its text out, any other card may not", () => {
+  const build = (starters: unknown, services: number) =>
+    makeShops((s) => {
+      s.services = (s.services as unknown[]).slice(0, services);
+      s.starters = starters;
+    });
+  const problems = (starters: unknown, services: number): string => {
+    try {
+      build(starters, services);
+      return "";
+    } catch (error) {
+      assert.ok(error instanceof ShopsError);
+      return error.problems.join("\n");
+    }
+  };
+  assert.deepEqual(build([{ title: "服务与价格", info: true }], 1)[0]!.starters, [{ title: "服务与价格", info: true }]);
+  assert.deepEqual(build([{ title: "價目", text: "標準服務 NT$ 800", info: true }], 4)[0]!.starters, [{ title: "價目", text: "標準服務 NT$ 800", info: true }], "with its text an information card is fine anywhere");
+  assert.match(problems([{ title: "服务与价格", info: true }], 4), /starters\[0\]\.text is required: only an "info" card of a shop with exactly one service/);
+  assert.match(problems([{ title: "最快時段" }], 1), /starters\[0\]\.text is required/);
+  assert.match(problems([{ title: "最快時段", text: "最快什麼時候可以預約？", info: "yes" }], 1), /starters\[0\]\.info must be true or false/);
+});
+
+test("shops: the file the Docker image serves is valid", () => {
+  assert.ok(loadShops("config/shops.deploy.json").shops.length >= 1);
 });
 
 test("shops: opening hours are described in both languages", () => {
@@ -115,62 +141,62 @@ test("availability: dates that cannot be booked say why", () => {
 });
 
 test("availability: start times follow the opening hours, the grid and the service length", () => {
-  const cut = freeStarts(shop!, service("cut"), TOMORROW, [], nowMs);
-  assert.equal(cut[0], "10:00");
-  assert.equal(cut.at(-1), "19:00", "a 60-minute cut must end by 20:00");
-  assert.equal(cut.length, 19);
-  assert.equal(freeStarts(shop!, service("perm"), TOMORROW, [], nowMs).at(-1), "17:30", "a 150-minute perm must end by 20:00");
-  assert.ok(freeStarts(shop!, service("treatment"), TOMORROW, [], nowMs).includes("19:00"));
+  const standard = freeStarts(shop!, service("standard"), TOMORROW, [], nowMs);
+  assert.equal(standard[0], "10:00");
+  assert.equal(standard.at(-1), "19:00", "a 60-minute service must end by 20:00");
+  assert.equal(standard.length, 19);
+  assert.equal(freeStarts(shop!, service("premium"), TOMORROW, [], nowMs).at(-1), "17:30", "a 150-minute service must end by 20:00");
+  assert.ok(freeStarts(shop!, service("advisory"), TOMORROW, [], nowMs).includes("19:00"));
 });
 
 test("availability: busy blocks remove every start that would overlap them", () => {
   const busy = [{ start: at(TOMORROW, "14:00"), end: at(TOMORROW, "17:00") }];
-  const cut = freeStarts(shop!, service("cut"), TOMORROW, busy, nowMs);
-  assert.ok(cut.includes("13:00"), "ends exactly when the block starts");
-  assert.ok(!cut.includes("13:30") && !cut.includes("14:00") && !cut.includes("16:30"));
-  assert.ok(cut.includes("17:00"), "starts exactly when the block ends");
-  const perm = freeStarts(shop!, service("perm"), TOMORROW, busy, nowMs);
-  assert.ok(perm.includes("11:30"), "11:30 + 150 minutes ends exactly at 14:00");
-  assert.ok(perm.includes("10:00") && !perm.includes("12:00") && !perm.includes("14:00") && perm.includes("17:00"));
+  const standard = freeStarts(shop!, service("standard"), TOMORROW, busy, nowMs);
+  assert.ok(standard.includes("13:00"), "ends exactly when the block starts");
+  assert.ok(!standard.includes("13:30") && !standard.includes("14:00") && !standard.includes("16:30"));
+  assert.ok(standard.includes("17:00"), "starts exactly when the block ends");
+  const premium = freeStarts(shop!, service("premium"), TOMORROW, busy, nowMs);
+  assert.ok(premium.includes("11:30"), "11:30 + 150 minutes ends exactly at 14:00");
+  assert.ok(premium.includes("10:00") && !premium.includes("12:00") && !premium.includes("14:00") && premium.includes("17:00"));
 });
 
 test("availability: the shop's buffer is kept on both sides", () => {
   const [buffered] = makeShops((s) => (s.bufferMinutes = 15));
   const busy = [{ start: at(TOMORROW, "14:00"), end: at(TOMORROW, "17:00") }];
-  const cut = freeStarts(buffered!, service("cut"), TOMORROW, busy, nowMs);
-  assert.ok(cut.includes("12:30") && !cut.includes("13:00"), "13:00-14:00 would leave no gap before 14:00");
-  assert.ok(!cut.includes("17:00") && cut.includes("17:30"));
+  const standard = freeStarts(buffered!, service("standard"), TOMORROW, busy, nowMs);
+  assert.ok(standard.includes("12:30") && !standard.includes("13:00"), "13:00-14:00 would leave no gap before 14:00");
+  assert.ok(!standard.includes("17:00") && standard.includes("17:30"));
 });
 
 test("availability: the minimum notice hides today's early slots", () => {
-  assert.equal(freeStarts(shop!, service("cut"), TODAY, [], nowMs)[0], "15:30", "13:13 + 2 hours = 15:13, the next grid time is 15:30");
+  assert.equal(freeStarts(shop!, service("standard"), TODAY, [], nowMs)[0], "15:30", "13:13 + 2 hours = 15:13, the next grid time is 15:30");
   const [noNotice] = makeShops((s) => (s.minNoticeMinutes = 0));
-  assert.equal(freeStarts(noNotice!, service("cut"), TODAY, [], nowMs)[0], "13:30");
+  assert.equal(freeStarts(noNotice!, service("standard"), TODAY, [], nowMs)[0], "13:30");
 });
 
 test("availability: split opening hours and a closed weekday", () => {
   const [split] = makeShops((s) => (s.hours = { default: ["10:00-13:00", "14:00-19:00"], wed: [] }));
-  assert.deepEqual(freeStarts(split!, service("cut"), "2026-12-03", [], nowMs).slice(0, 6), ["10:00", "10:30", "11:00", "11:30", "12:00", "14:00"]);
-  assert.deepEqual(freeStarts(split!, service("cut"), TOMORROW, [], nowMs), [], "Wednesday is closed");
+  assert.deepEqual(freeStarts(split!, service("standard"), "2026-12-03", [], nowMs).slice(0, 6), ["10:00", "10:30", "11:00", "11:30", "12:00", "14:00"]);
+  assert.deepEqual(freeStarts(split!, service("standard"), TOMORROW, [], nowMs), [], "Wednesday is closed");
 });
 
 test("availability: nearest times, spread and suggested days", () => {
   assert.deepEqual(nearestSlots(["10:00", "11:00", "12:00", "15:00", "18:00"], "14:30", 2), ["12:00", "15:00"]);
   assert.deepEqual(spread([1, 2, 3, 4, 5, 6, 7, 8, 9], 3), [1, 5, 9]);
   const fullTomorrow = [{ start: at(TOMORROW, "10:00"), end: at(TOMORROW, "20:00") }];
-  const days = suggestDays(shop!, service("cut"), TOMORROW, TODAY, fullTomorrow, nowMs, { preferred: "15:00" });
+  const days = suggestDays(shop!, service("standard"), TOMORROW, TODAY, fullTomorrow, nowMs, { preferred: "15:00" });
   assert.deepEqual(
     days.map((d) => d.date),
     ["2026-12-03", "2026-12-04", "2026-12-05"],
   );
   assert.deepEqual(days[0]!.slots, ["14:30", "15:00", "15:30"]);
-  assert.equal(suggestDays(shop!, service("cut"), TOMORROW, TODAY, [], nowMs, { days: 1 }).length, 1);
-  assert.deepEqual(suggestDays(shop!, service("cut"), TOMORROW, TODAY, [{ start: 0, end: Number.MAX_SAFE_INTEGER }], nowMs), [], "nothing free anywhere");
+  assert.equal(suggestDays(shop!, service("standard"), TOMORROW, TODAY, [], nowMs, { days: 1 }).length, 1);
+  assert.deepEqual(suggestDays(shop!, service("standard"), TOMORROW, TODAY, [{ start: 0, end: Number.MAX_SAFE_INTEGER }], nowMs), [], "nothing free anywhere");
 });
 
 // ---------- ledger ----------
 
-const claim = (over: Partial<Parameters<Ledger["reserve"]>[0]> = {}) => ({ code: "BK-AAAAAA", proposalId: "prp_1", shopId: "s", serviceId: "cut", startMs: at(TOMORROW, "15:00"), endMs: at(TOMORROW, "16:00"), ...over });
+const claim = (over: Partial<Parameters<Ledger["reserve"]>[0]> = {}) => ({ code: "BK-AAAAAA", proposalId: "prp_1", shopId: "s", serviceId: "standard", startMs: at(TOMORROW, "15:00"), endMs: at(TOMORROW, "16:00"), ...over });
 const opts = { nowMs, holdMs: 15 * 60_000, bufferMs: 0 };
 
 test("ledger: a slot can be taken once; the same proposal gets its own booking back", () => {
@@ -320,6 +346,18 @@ test("config: a hosting service's own address becomes the public address, so not
   assert.deepEqual([own.publicOrigin, own.bind, own.trustProxyHops], ["https://book.example.com", "127.0.0.1", 2]);
 });
 
+test("config: the shareable .env.example holds no secrets", () => {
+  // Only .env is ignored by git. A real URL or secret typed into the template by mistake would be pushed to GitHub with the project.
+  const filled = readFileSync(".env.example", "utf8")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#") && line.includes("="))
+    .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1).trim()] as const)
+    .filter(([key, value]) => value !== "" && /SECRET|API_KEY|PASS|TOKEN|JSON|ACCESS_CODE|SCRIPT_URL|SMTP_USER|CLIENT_ID|_FILE/.test(key))
+    .map(([key]) => key);
+  assert.deepEqual(filled, [], "put your real values in .env (which git ignores), never in .env.example");
+});
+
 test("config: the usual mix-ups with the Google settings say what to do", () => {
   const problems = (env: Record<string, string>): string => {
     try {
@@ -351,6 +389,14 @@ test("config: a company proxy comes from the usual variables, and its password n
     () => loadConfig({ HTTPS_PROXY: "socks5://user:secret-pw@proxy.corp:1080" }),
     (error) => error instanceof ConfigError && /HTTPS_PROXY must be the address of an http or https proxy/.test(error.message) && !/secret-pw|proxy\.corp/.test(error.message),
   );
+});
+
+test("config: the AI's time limits and thinking effort", () => {
+  const c = loadConfig({});
+  assert.deepEqual([c.llm.timeoutMs, c.llm.turnTimeoutMs, c.llm.reasoningEffort], [20000, 25000, undefined], "a customer is not kept waiting for much more than half a minute");
+  assert.equal(loadConfig({ LLM_REASONING_EFFORT: " Low " }).llm.reasoningEffort, "low");
+  assert.throws(() => loadConfig({ LLM_REASONING_EFFORT: "max" }), /LLM_REASONING_EFFORT must be one of/);
+  assert.throws(() => loadConfig({ LLM_TURN_TIMEOUT_MS: "10" }), /between 1000 and/);
 });
 
 test("config: shops can be written into the environment, and the AI has a daily cap", () => {

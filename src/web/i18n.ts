@@ -22,6 +22,8 @@ export interface Strings {
   /** "嗨，王小明！想預約什麼？" (the name is known from an earlier booking on this device) or "嗨！想預約什麼？". */
   heroTitle(name?: string): string;
   heroIntro(shop: string): string;
+  /** The first screen of a shop with one service: there is nothing to choose, only a date and a time to give. */
+  oneService: { heroTitle(name?: string): string; heroIntro(shop: string): string; placeholder: string };
   disclaimer: string;
   /** What the menu's "services and prices" entry sends. */
   servicesQuestion: string;
@@ -78,6 +80,11 @@ const zhTW: Strings = {
   close: "關閉",
   heroTitle: (name) => (name ? `嗨，${name}！想預約什麼？` : "嗨！想預約什麼？"),
   heroIntro: (shop) => `我是「${shop}」的 AI 預約助理。告訴我想預約的服務、日期與時間，我會即時查詢店家行事曆，有空檔就幫您預約。`,
+  oneService: {
+    heroTitle: (name) => (name ? `嗨，${name}！想預約什麼時候？` : "嗨！想預約什麼時候？"),
+    heroIntro: (shop) => `我是「${shop}」的 AI 預約助理。直接告訴我想預約的日期與時間，例如「明天下午 2 點 30 分」，我會即時查詢店家行事曆，有空檔就幫您預約。`,
+    placeholder: "輸入想預約的日期與時間……",
+  },
   disclaimer: "AI 可能出錯；預約結果以確認卡片與確認信為準。",
   servicesQuestion: "有哪些服務和價格？",
   drawer: {
@@ -156,6 +163,11 @@ const en: Strings = {
   close: "Close",
   heroTitle: (name) => (name ? `Hi ${name}! What would you like to book?` : "Hi! What would you like to book?"),
   heroIntro: (shop) => `I'm the AI booking assistant for ${shop}. Tell me the service, date and time you'd like. I'll check the shop's calendar in real time and book it if there's a free slot.`,
+  oneService: {
+    heroTitle: (name) => (name ? `Hi ${name}! When would you like to book?` : "Hi! When would you like to book?"),
+    heroIntro: (shop) => `I'm the AI booking assistant for ${shop}. Just tell me the date and time you'd like, for example “tomorrow at 2:30pm”. I'll check the shop's calendar in real time and book it if there's a free slot.`,
+    placeholder: "Type the date and time you'd like…",
+  },
   disclaimer: "AI can make mistakes. Your booking counts only once you see the confirmation card and e-mail.",
   servicesQuestion: "What services and prices do you have?",
   drawer: {

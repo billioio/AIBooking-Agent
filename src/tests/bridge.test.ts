@@ -37,7 +37,7 @@ const ming = { name: "王小明", phone: "0912 345 678", email: "ming@example.co
 /** A confirmation card for tomorrow at 17:00, ready to confirm. */
 async function card(app: TestApp): Promise<{ sessionId: string; proposalId: string }> {
   const { sessionId } = await open(app);
-  const reply = await talk(app, sessionId, "明天下午五點剪髮");
+  const reply = await talk(app, sessionId, "明天下午五點標準服務");
   assert.ok(reply.proposal, reply.text);
   return { sessionId, proposalId: reply.proposal.id };
 }
@@ -52,9 +52,9 @@ test("the app starts in bridge mode: the calendar is the owner's, the notice goe
 
 test("availability comes from the owner's calendar: what the owner has in it blocks the time", () =>
   withBridge(async (app) => {
-    app.bridge!.addBusy(CALENDAR_ID, at(TOMORROW, "14:00"), at(TOMORROW, "17:00"), "染髮 林小姐");
+    app.bridge!.addBusy(CALENDAR_ID, at(TOMORROW, "14:00"), at(TOMORROW, "17:00"), "加長服務 林小姐");
     const { sessionId } = await open(app);
-    const taken = await talk(app, sessionId, "明天下午三點剪髮");
+    const taken = await talk(app, sessionId, "明天下午三點標準服務");
     assert.equal(taken.proposal, undefined);
     assert.ok(taken.text.includes("15:00 目前無法預約") && taken.suggestions.includes("17:00") && !taken.suggestions.includes("15:00"), JSON.stringify(taken));
     const free = await talk(app, sessionId, "17:00");
@@ -69,8 +69,8 @@ test("a booking lands in the owner's calendar, Google invites the customer itsel
 
     const [event, ...others] = app.bridge!.created(CALENDAR_ID);
     assert.equal(others.length, 0);
-    assert.equal(event!.summary, "剪髮｜王小明");
-    for (const part of ["服務：剪髮（60 分鐘）", "顧客：王小明", "電話：+886912345678", "Email: ming@example.com", `預約編號：${done.booking.code}`]) assert.ok(event!.description.includes(part), `${part} in ${event!.description}`);
+    assert.equal(event!.summary, "標準服務｜王小明");
+    for (const part of ["服務：標準服務（60 分鐘）", "顧客：王小明", "電話：+886912345678", "Email: ming@example.com", `預約編號：${done.booking.code}`]) assert.ok(event!.description.includes(part), `${part} in ${event!.description}`);
     assert.equal(event!.start, at(TOMORROW, "17:00"));
     assert.equal(event!.end, at(TOMORROW, "18:00"));
     assert.deepEqual(event!.attendees.filter((a) => !a.self && !a.organizer).map((a) => a.email), ["ming@example.com"]);
@@ -84,7 +84,7 @@ test("a booking lands in the owner's calendar, Google invites the customer itsel
     const [notice] = app.bridge!.mails;
     assert.deepEqual(notice!.to, [FAKE_OWNER]);
     assert.equal(notice!.replyTo, "ming@example.com", "replying to the notice writes to the customer");
-    assert.ok(notice!.subject.startsWith("新預約：剪髮｜王小明｜"), notice!.subject);
+    assert.ok(notice!.subject.startsWith("新預約：標準服務｜王小明｜"), notice!.subject);
     assert.ok(notice!.body.includes("0912") === false && notice!.body.includes("+886912345678") && notice!.body.includes(done.booking.code), notice!.body);
     assert.equal(app.sink.messages.length, 0, "no SMTP at all");
   }));
@@ -107,7 +107,7 @@ test("the time that was just booked is gone for the next customer", () =>
     const first = await card(app);
     assert.ok((await app.chat.confirm(first.sessionId, first.proposalId, ming)).ok);
     const { sessionId } = await open(app);
-    const next = await talk(app, sessionId, "明天下午五點剪髮");
+    const next = await talk(app, sessionId, "明天下午五點標準服務");
     assert.equal(next.proposal, undefined);
     assert.ok(next.text.includes("17:00 目前無法預約"), next.text);
   }));
@@ -140,11 +140,11 @@ test("the bridge is down: the chat says it cannot read the calendar, and recover
   withBridge(async (app) => {
     app.bridge!.fail({ kind: "http", status: 500, times: 20 });
     const { sessionId } = await open(app);
-    const down = await talk(app, sessionId, "明天下午五點剪髮");
+    const down = await talk(app, sessionId, "明天下午五點標準服務");
     assert.ok(down.text.includes("目前無法讀取店家的行事曆"), down.text);
     assert.equal(down.proposal, undefined);
     app.bridge!.reset();
-    const up = await talk(app, sessionId, "明天下午五點剪髮");
+    const up = await talk(app, sessionId, "明天下午五點標準服務");
     assert.equal(up.proposal?.time, "17:00");
   }));
 

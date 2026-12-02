@@ -53,8 +53,12 @@ async function doctor(argv: string[]): Promise<number> {
     else {
       failures += 1;
       bad(`${shop.id}: ${ping.detail}`);
-      if (!config.proxy && /TIMEOUT|ETIMEDOUT|ENETUNREACH|ENOTFOUND|EAI_AGAIN/i.test(ping.detail)) {
-        warn("if this computer reaches the internet through a company proxy, put its address in .env as HTTPS_PROXY=http://host:port and run this again");
+      if (/cannot reach/i.test(ping.detail)) {
+        warn(
+          config.proxy
+            ? `check that the proxy ${describeProxy(config.proxy)} lets script.google.com and script.googleusercontent.com through (ask whoever runs the network if it does not)`
+            : "if this computer reaches the internet through a company proxy, put its address in .env as HTTPS_PROXY=http://host:port and run this again",
+        );
       }
     }
   }

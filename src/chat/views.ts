@@ -7,6 +7,8 @@ export type Brain = "llm" | "guided";
 export interface StarterView {
   title: string;
   text: string;
+  /** An information card: its text is shown, and tapping it sends nothing. */
+  info?: boolean;
 }
 
 export interface ShopView {

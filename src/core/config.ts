@@ -68,7 +68,12 @@ export interface Config {
     baseUrl: string;
     apiKey?: string;
     model?: string;
+    /** How long one request to the model may take. */
     timeoutMs: number;
+    /** How long the model may take for one customer message in all (it may be asked several times): past that the message is answered in guided mode. */
+    turnTimeoutMs: number;
+    /** Sent to the model as `reasoning_effort`; unset = the model's own default. */
+    reasoningEffort?: string;
     /** Customer messages the AI model answers per day, for the whole server: past that the chat continues in guided mode. */
     maxTurnsPerDay: number;
   };
@@ -278,6 +283,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     // reported above
   }
   if (llmKey && !llmModel) problems.push("LLM_API_KEY is set but LLM_MODEL is not: name the model to use (for example LLM_MODEL=<model id from your provider>)");
+  const llmEffort = text("LLM_REASONING_EFFORT").toLowerCase();
+  if (llmEffort && !["minimal", "low", "medium", "high", "xhigh", "none"].includes(llmEffort)) {
+    problems.push(`LLM_REASONING_EFFORT must be one of: minimal, low, medium, high, xhigh, none (got "${llmEffort}"); leave it empty to use the model's own setting`);
+  }
   const llmEnabled = Boolean(llmModel) && (Boolean(llmKey) || llmLocal);
 
   // ----- mail -----
@@ -316,7 +325,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const googleTimeoutMs = int("GOOGLE_TIMEOUT_MS", 10000, 1000, 120000);
   const scriptTimeoutMs = int("APPS_SCRIPT_TIMEOUT_MS", 25000, 1000, 120000);
   const cacheMs = int("CALENDAR_CACHE_SECONDS", 10, 0, 300) * 1000;
-  const llmTimeoutMs = int("LLM_TIMEOUT_MS", 45000, 1000, 300000);
+  const llmTimeoutMs = int("LLM_TIMEOUT_MS", 20000, 1000, 300000);
+  const llmTurnTimeoutMs = int("LLM_TURN_TIMEOUT_MS", 25000, 1000, 300000);
   const llmMaxTurnsPerDay = int("LLM_MAX_TURNS_PER_DAY", 400, 1, 100000);
   const smtpTimeoutMs = int("SMTP_TIMEOUT_MS", 15000, 1000, 120000);
   const reminderMinutes = int("REMINDER_MINUTES", 60, 0, 1440);
@@ -357,6 +367,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       apiKey: llmKey,
       model: llmModel,
       timeoutMs: llmTimeoutMs,
+      turnTimeoutMs: llmTurnTimeoutMs,
+      ...(llmEffort ? { reasoningEffort: llmEffort } : {}),
       maxTurnsPerDay: llmMaxTurnsPerDay,
     },
     mail: {

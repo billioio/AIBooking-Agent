@@ -43,7 +43,7 @@ export const CALENDAR_ID = "shop@group.calendar.google.com";
 /** The instant a shop-local wall-clock time is. */
 export const at = (date: string, hm: string): number => zonedInstant(TZ, date, parseHm(hm)!)!;
 
-/** The sample salon, pointed at the fake Google calendar, with no demo busy blocks (tests add the busy blocks they need). */
+/** The sample shop, pointed at the fake Google calendar, with no demo busy blocks (tests add the busy blocks they need). */
 export function makeShops(edit?: (shop: Record<string, unknown>) => void): ShopInfo[] {
   const raw = structuredClone(SAMPLE_SHOPS) as unknown as { shops: Array<Record<string, unknown>> };
   const shop = raw.shops[0]!;

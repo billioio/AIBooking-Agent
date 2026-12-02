@@ -15,7 +15,9 @@ services:
       - key: LLM_BASE_URL
         value: https://generativelanguage.googleapis.com/v1beta/openai/
       - key: LLM_MODEL
-        value: gemini-3.8-flash
+        # Fast: Google's table gives this model near-off thinking by default. gemini-3.8-flash is smarter but thinks first (several seconds per
+        # call): with it, also add the variable LLM_REASONING_EFFORT = low. Look at Google's pricing page before changing it: not every model is free.
+        value: gemini-3.5-flash-lite
       # One proxy sits in front of the service. Many customers can share the proxy's address, so the per-customer limits are generous.
       - key: TRUST_PROXY_HOPS
         value: "1"

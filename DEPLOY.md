@@ -42,28 +42,62 @@ https, so it also works on free hosts that block e-mail ports. You do not need a
 7. **Check**: open that URL in a browser. It must show `{"ok":true,"service":"ai-booking-bridge","version":1}`. A Google sign-in page means *Who has access* is not *Anyone*.
 
 > Changed the script later (even the secret)? **Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy.** Until then the old version keeps running.
+> Deployed twice by accident? Every *New deployment* makes a **new address**, and the old address keeps running the old code. Use only the newest one; the others can be archived in *Manage deployments*.
 
 **Another calendar than your main one?** Create it in Google Calendar, then *Settings → that calendar → Integrate calendar → Calendar ID*. Put the ID into
 `CALENDAR_IDS` in the script and into `calendarId` in your shop file (Part 3).
+**Time zone:** in Google Calendar, *Settings → General → Time zone* should be your shop's own, so that all-day entries such as "closed today" block the right hours.
 
 ### Try it on your own computer first (recommended)
 
-```bash
-cp .env.example .env        # then fill in two lines:  APPS_SCRIPT_URL=…/exec   and   APPS_SCRIPT_SECRET=<your secret>
-npm run build
-npm run doctor -- --create-test-event          # a 15-minute "[測試]" event appears in your calendar
-npm run doctor -- --send-test you@gmail.com    # Google e-mails an invitation to that address
-npm start                                      # then open http://127.0.0.1:8790
-```
+Open a terminal in the project folder. Every step says what you should see; if you see something else, look at the table below the steps.
 
-If `doctor` cannot reach `script.google.com` from a company network, do this check from another network, or skip to Part 3 and read the Render logs.
+1. **Create your private settings file** and open it: `cp .env.example .env`, then open **`.env`** in the editor.
+   Not `.env.example`: that file is the empty template that goes to GitHub with the project, so it must never hold your URL or secret.
+2. **Fill in exactly two lines** of `.env`. The text goes straight after the `=`, with no quotes and no spaces:
+
+   ```
+   APPS_SCRIPT_URL=https://script.google.com/macros/s/<long id>/exec
+   APPS_SCRIPT_SECRET=<the same secret that is written into Code.gs>
+   ```
+
+   The URL is the **Web app URL** from Part 1, step 6. If you deployed more than once, use the **newest** one (*Deploy → Manage deployments*).
+   **Leave every other line as it is.** In particular the lines that start with `GOOGLE_OAUTH_` and `GOOGLE_SERVICE_ACCOUNT_` stay **empty**: they belong to a different method.
+3. **Build**: `npm install` (once, when there is no `node_modules` folder yet), then `npm run build`. You should see `build ok`. Run `npm run build` again whenever the project's files change.
+4. **Check the connection**: `npm run doctor`. You should see these ticks and `All good.`:
+
+   ```
+   Google Calendar
+     ✓ …: Apps Script bridge v1 as you@gmail.com, calendar primary (…)
+   E-mail
+     ✓ the shop's notice goes to you@gmail.com through the Apps Script bridge; each customer gets Google Calendar's own invitation
+   All good.
+   ```
+5. **Write a test event**: `npm run doctor -- --create-test-event`. Open Google Calendar: a 15-minute `[測試]` event is there, two days ahead at 03:00. Delete it.
+6. **Send a test invitation**: `npm run doctor -- --send-test friend@example.com`, with an address that is **not** your own account's (a second Gmail of yours, or a friend's): you are the organiser of the event, so Google would not invite you to it.
+   Open that mailbox on a phone and tap **Yes**: the event appears in the phone's calendar. You also get a test notice in your own Gmail. Delete the test event afterwards.
+7. **Try the chat**: `npm start`, then open <http://127.0.0.1:8790> (in VS Code: ctrl-click the link, or forward port 8790 in the *Ports* tab). Book a time, fill in the card, **確認預約**,
+   then look at your calendar, your Gmail and the invitation e-mail. To see your real shop instead of the sample shop, set `SHOPS_FILE=config/shops.deploy.json` in `.env` first.
+   A server that is still running from before must be stopped first (Ctrl+C in its terminal): two servers cannot share port 8790.
+
+| `doctor` or the server says | What it means and what to do |
+| --- | --- |
+| `GOOGLE_OAUTH_CLIENT_ID holds an Apps Script Web app URL`, or `GOOGLE_OAUTH_… must be set together` | One of the three `GOOGLE_OAUTH_…` lines has text. Delete everything after the `=` on all three (you do not need them). The URL belongs on the `APPS_SCRIPT_URL` line. |
+| `APPS_SCRIPT_URL and APPS_SCRIPT_SECRET must be set together` | One of the two lines is empty: fill in both. |
+| `APPS_SCRIPT_URL must be the Web app URL … (yours ends in /dev …)` | Use the address that ends in `/exec` from *Deploy → Manage deployments*, not the test address. |
+| `answered unauthorized: the secret is not set` | This URL is an **older deployment**, made before the secret was in the code. Use the newest deployment's URL, or *Deploy → Manage deployments → ✏ → Version: New version*. |
+| `answered unauthorized: the secret does not match` | The secret in `.env` differs from `SECRET` in `Code.gs` (look for a space or a missing character). After changing the script, deploy a **New version**. |
+| `cannot reach the Apps Script web app … UND_ERR_CONNECT_TIMEOUT` (or `network error`) | This computer cannot reach Google directly. On an office network that means a proxy: see below. |
+
+**On an office network?** When you reach the internet through a proxy, the app uses it by itself as long as your terminal has `HTTPS_PROXY` set (`echo $HTTPS_PROXY` shows it; curl, npm and git use the same variable).
+`doctor` then says *calls to Google and the AI model go through the proxy …*. If your terminal has no such variable, add `HTTPS_PROXY=http://host:port` to `.env`. The proxy must let `script.google.com` and `script.googleusercontent.com` through.
 
 ### What every booking does, and how to never miss one
 
 | Where | What happens by itself |
 | --- | --- |
-| **Your Google Calendar** | The event `剪髮｜王小明` appears, with the customer's phone, e-mail and the booking code in its notes. Nothing to accept. |
-| **Your Gmail** | A notice `新預約：剪髮｜王小明｜12/5（週六） 14:00`. **Reply** goes straight to the customer. |
+| **Your Google Calendar** | The event `一對一服務｜王小明` appears, with the customer's phone, e-mail and the booking code in its notes. Nothing to accept. |
+| **Your Gmail** | A notice `新預約：一對一服務｜王小明｜12/5（週六） 14:00`. **Reply** goes straight to the customer. |
 | **The customer** | Google Calendar's own invitation e-mail from you (Yes / No), plus *Add to Google Calendar* and *.ics* buttons in the chat. |
 
 Three one-time settings make sure you notice it:
@@ -81,15 +115,23 @@ The script adds its own safety limits (60 invitations and 200 bookings per day: 
 
 ## Part 2: The AI (optional, free to try)
 
-Without it the chat still works: the built-in guided mode understands the four starter questions, dates, times and services in Chinese and English.
+Without it the chat still works: the built-in guided mode understands dates and times (and services, when the shop has more than one) in Traditional and Simplified Chinese and in English.
 With it, customers can write anything.
 
 1. Open <https://aistudio.google.com/apikey>, accept the terms and **Create API key**. Copy it.
 2. In Render (Part 3) add the variable `LLM_API_KEY` with that key. `LLM_BASE_URL` (`https://generativelanguage.googleapis.com/v1beta/openai/`) and
-   `LLM_MODEL` (`gemini-3.8-flash`) are already in `render.yaml`. Model names change and not every model is free: on 2026-12-01 Google's
+   `LLM_MODEL` (`gemini-3.5-flash-lite`) are already in `render.yaml`. That model answers fast because Google's table gives it near-off thinking by default;
+   `gemini-3.8-flash` is smarter but thinks first and needs several seconds per call (with it, also set `LLM_REASONING_EFFORT` to `low`). Model names change and not every model is free: on 2026-12-01 Google's
    [pricing page](https://ai.google.dev/gemini-api/docs/pricing) listed a free tier for `gemini-3.8-flash`, `gemini-3.5-flash-lite` and `gemini-4-hydrogen`,
    and none for `gemini-4-carbon`, `gemini-4-argon` and `gemini-4-neon`. Look there before you change the model.
 3. On your computer the same three settings go into `.env`; `npm run doctor` shows whether the model is reachable.
+
+**Already deployed with another model?** The model is set in `render.yaml` (the `LLM_MODEL` line): change it there and commit, and Render redeploys with it.
+A value typed into Render's *Environment* tab would not last: Render resets what `render.yaml` defines at the next Blueprint sync. (`APPS_SCRIPT_URL`, `APPS_SCRIPT_SECRET` and `LLM_API_KEY` are not in `render.yaml`, so those stay.)
+
+**When the AI is busy.** An `HTTP 503` from Google means *the service is temporarily overloaded* (Google's own error table). The chat does not make the customer wait for it:
+all the AI calls for one message together get 25 seconds (`LLM_TURN_TIMEOUT_MS`), and when the AI fails that message is answered at once in guided mode, with a short note.
+The AI then rests for a minute before it is tried again, so nobody waits for a service that is down. The reason of every failure is in Render's *Logs* tab (search for `AI service failed`).
 
 Read this about the free tier: Google may **use the text customers type to improve its products, and people may read it**, so customers must not type personal data
 (the chat page says so; the name, phone and e-mail you collect on the confirmation card are **never sent to the AI**). Some free keys first ask for a phone-QR check. For a real shop,
@@ -119,7 +161,7 @@ Without a terminal: on the repository page choose **Add file → Upload files** 
 
 **2. Create the service**: <https://dashboard.render.com> → sign in with GitHub → **New → Blueprint** → choose your repository → **Apply**.
 Render builds the `Dockerfile` (3 to 6 minutes). When it says *Live*, the address is at the top of the service page: `https://ai-booking-….onrender.com`.
-**Your booking link is that address plus `/s/guangying`.** It already works (with a demo calendar and the sample shop "光影美髮").
+**Your booking link is that address plus `/s/guangying`.** It already works (with a demo calendar and the sample shop "光影小舖").
 
 **3. Connect your calendar**: the service → **Environment** → **Add Environment Variable**:
 
@@ -131,7 +173,7 @@ Render builds the `Dockerfile` (3 to 6 minutes). When it says *Live*, the addres
 
 **Save, rebuild and deploy**. After about 2 minutes the pink *demo* notice on the page is gone: it is talking to your real calendar.
 
-**4. Test like a customer** on your phone: open the link, tap **最快時段**, pick a time, fill in the card, **確認預約**. Look at your calendar, your Gmail and the invitation e-mail.
+**4. Test like a customer** on your phone: open the link, type a date and a time (for example *明天下午 2 點 30 分*), fill in the card, **確認預約**. Look at your calendar, your Gmail and the invitation e-mail.
 
 **5. Make it your shop**: on GitHub open `config/shops.deploy.json`, click the ✏ pencil, change it and **Commit**. Render redeploys by itself.
 
@@ -142,10 +184,14 @@ Render builds the `Dockerfile` (3 to 6 minutes). When it says *Live*, the addres
 | `avatar`, `themeColor` | the emoji in the round picture, and the page's accent colour (`#rrggbb`) |
 | `phone`, `address`, `countryCode` | shown on the card and in the menu; `886` is added to numbers typed like `0912 345 678` |
 | `hours` | `{"default": ["10:00-20:00"], "mon": []}`: `mon` … `sun`; an empty list means closed |
-| `services` | `id`, `name`, `nameEn`, `durationMinutes`, `price`, `priceEn`, `aliases` (other words customers use) |
-| `starters` | optional: your own four cards on the first screen (`title`, `text`, `titleEn`, `textEn`) |
+| `services` | `id`, `name`, `nameEn`, `durationMinutes`, `price`, `priceEn`, `aliases` (other words customers use). **One service only?** See below |
+| `starters` | optional: up to four cards on the first screen (`title`, `text`, `titleEn`, `textEn`). Tapping a card sends its `text` as the customer's message. Add `"info": true` for a card that only shows information: tapping it sends nothing |
 | `calendarId` | `primary`, or the Calendar ID from Part 1 |
 | `notifyEmail` | optional: who gets the notice; empty means the owner of the Google account |
+
+**A shop with one service** (how `config/shops.deploy.json` is set up): list a single service under `services`. The assistant then never asks which service and does not look for one in what the customer writes, so customers only give a date and a time, and the first screen says so.
+The card under the greeting is made from that service: `{"title": "服务与价格", "info": true}` shows `一對一服務・60 分鐘・NT$ 800`, taken from the service's `name`, `durationMinutes` and `price`, so it can never disagree with the booking.
+To change the title, edit `title` (and `titleEn`); to change the line, edit the service. With more than one service the assistant asks which one again, and a card without `text` is not allowed.
 
 Prefer not to touch GitHub? Put the same JSON into a Render environment variable called `SHOPS_JSON`; it wins over the file.
 
@@ -191,18 +237,20 @@ The `Dockerfile` runs on any of them; the app finds its own address on Render, R
 | You see | Likely cause |
 | --- | --- |
 | The page still says *demo* after Part 3 | `APPS_SCRIPT_URL` or `APPS_SCRIPT_SECRET` missing in Render's Environment, or the deploy has not finished |
-| The chat says it cannot read the shop's calendar | the script is not deployed as *Anyone*, or you changed it without a **New version**; run `npm run doctor` |
+| The chat says it cannot read the shop's calendar | the script is not deployed as *Anyone*, or you changed it without a **New version**; run `npm run doctor` (table in Part 1: it lists the messages and their causes) |
 | `the secret does not match` | the secret in `Code.gs` and in Render differ (look for spaces); deploy a new version after editing |
 | No invitation reached the customer | check the spam folder; Google sends it from your address. Test with `npm run doctor -- --send-test you@gmail.com` |
 | The first tap after a quiet time takes a minute | Render's free plan waking up (see above) |
 | `421` or *Misdirected Request* | the address you opened is not the service's own address; set `PUBLIC_BASE_URL` / `ALLOWED_HOSTS` |
 | The AI does not answer, the chat is "guided" | no `LLM_API_KEY`, the free limit was reached, or the model name is wrong; `npm run doctor` shows which |
+| The chat says *the AI assistant is busy* | Google's AI answered an error, often 503 (overloaded). Nothing is lost: that message was answered in guided mode, and the AI is tried again after a minute. The reason is in Render's *Logs* (search `AI service failed`). Try `LLM_MODEL=gemini-3.5-flash-lite` |
 
 ## What has and has not been tested
 
 Tested here with automated tests, a simulated Google (the real `Code.gs` runs against a strict imitation of Google's services) and a real browser: the whole chat,
 availability, taken slots and alternatives, booking, the invitations and notices, the web page in Chinese and English, light and dark. A container laid out like the last stage of the `Dockerfile` also served the page, passed its health check and took a booking.
+Once, against a real Apps Script deployment of the owner's (through an office proxy): the status check and the reading of the real calendar's free times. Nothing was booked.
 
-**Not tested** (it needs your accounts or a network that allows it): the real Google Calendar and Gmail, the real Gemini model, a real LINE chat, a deployment on Render itself,
-and the `Dockerfile`'s `npm ci` step (the network used for testing cannot reach the npm registry from a container; Render's build can).
+**Not tested** (it needs your accounts or a network that allows it): writing a booking into the real Google Calendar, Google's invitation e-mail, the notice in your Gmail (steps 5 to 7 above test these), the real Gemini model,
+a real LINE chat, a deployment on Render itself, and the `Dockerfile`'s `npm ci` step (the network used for testing cannot reach the npm registry from a container; Render's build can).
 Do the checks in Part 1 and Part 3 step 4 before you give the link to anyone.

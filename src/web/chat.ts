@@ -76,11 +76,22 @@ function chooseLanguage(): Lang {
   return isLang(document.documentElement.lang) ? document.documentElement.lang : "zh-TW";
 }
 
+// The server writes the shop into the page, so the first screen is complete before the chat has asked for anything. It also beats the
+// copy remembered from an earlier visit, which may be out of date (the shop's cards and services can change between visits).
+function shopInPage(): ShopView | undefined {
+  try {
+    const raw = document.body.dataset.shop;
+    return raw ? (JSON.parse(raw) as ShopView) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 let lang = chooseLanguage();
 let sessionId = read<string>(KEY.session, "");
 let accessCode = read<string>(KEY.code, "");
 let transcript = read<Entry[]>(KEY.transcript, []);
-let shop = read<ShopView | undefined>(KEY.shop, undefined);
+let shop = shopInPage() ?? read<ShopView | undefined>(KEY.shop, undefined);
 let demo = read<boolean>(KEY.demo, false);
 let busy = false;
 const S = () => UI[lang];
@@ -127,6 +138,12 @@ function applyTheme(color?: string): void {
   root.style.setProperty("--on-brand", 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.4 ? "#1a1a1a" : "#ffffff");
 }
 
+// A shop with one service has nothing to choose: its page asks for a date and a time only.
+const oneService = (): boolean => shop?.services.length === 1;
+
+// "一對一服務・60 分鐘・NT$ 800": on a narrow screen the line breaks between its parts, never inside one ("NT$" apart from "800").
+const inParts = (text: string): Child[] => text.split(/(\s*[・·]\s*)/).map((part, index) => (index % 2 ? part : h("span", { class: "part" }, part)));
+
 // A name remembered from an earlier booking on this device: "John Smith" greets as "John", a Chinese name stays whole.
 function rememberedName(): string | undefined {
   const name = read<Partial<Profile>>(KEY.profile, {}).name?.trim();
@@ -134,18 +151,24 @@ function rememberedName(): string | undefined {
   return /^[\x20-\x7e]+$/.test(name) ? name.split(/\s+/)[0] : name;
 }
 
-// The first screen: avatar, greeting, the shop's four cards and its tagline. It goes away with the first message.
+// The first screen: avatar, greeting, the shop's cards and its tagline. It goes away with the first message.
 function renderHero(): void {
   const show = transcript.length === 0 && gateForm.hidden;
   heroEl.hidden = !show;
   appEl.classList.toggle("chatting", !show);
   if (!show) return;
   const t = S();
-  $("hero-title").textContent = t.heroTitle(rememberedName());
-  $("hero-intro").textContent = t.heroIntro(shop?.names[lang] ?? $("drawer-shop").textContent ?? "");
+  const words = oneService() ? t.oneService : t;
+  $("hero-title").textContent = words.heroTitle(rememberedName());
+  $("hero-intro").textContent = words.heroIntro(shop?.names[lang] ?? $("drawer-shop").textContent ?? "");
   const cards = shop?.starters?.[lang] ?? [];
+  // An information card (a service and its price) is shown, not tapped; the other cards send their text as the customer's message.
   startersEl.replaceChildren(
-    ...cards.map((card, index) => h("button", { type: "button", class: index === 0 ? "starter primary" : "starter", onclick: () => void submit(card.text) }, h("strong", {}, card.title), h("span", {}, card.text))),
+    ...cards.map((card, index) => {
+      const look = index === 0 ? "starter primary" : "starter";
+      if (card.info) return h("div", { class: `${look} info` }, h("strong", {}, card.title), h("span", {}, ...inParts(card.text)));
+      return h("button", { type: "button", class: look, onclick: () => void submit(card.text) }, h("strong", {}, card.title), h("span", {}, card.text));
+    }),
   );
   const tagline = shop?.taglines?.[lang] ?? shop?.tagline;
   $("hero-tagline").hidden = !tagline;
@@ -174,7 +197,7 @@ function renderShopInfo(): void {
 function applyLanguage(): void {
   const t = S();
   document.documentElement.lang = t.htmlLang;
-  input.placeholder = t.placeholder;
+  input.placeholder = oneService() ? t.oneService.placeholder : t.placeholder;
   $("input-label").textContent = t.message;
   sendButton.setAttribute("aria-label", t.send);
   logEl.setAttribute("aria-label", t.conversation);
@@ -456,7 +479,19 @@ function needCode(error?: string): void {
   $("gate-code").focus();
 }
 
-async function newSession(notice?: string): Promise<void> {
+// One chat is opened at a time. A message sent while the first screen is still waiting for its chat joins that request: a second chat
+// would replace the first one when it arrived, and take the message with it.
+let opening: Promise<void> | undefined;
+function newSession(notice?: string): Promise<void> {
+  if (!opening) {
+    opening = openSession(notice).finally(() => {
+      opening = undefined;
+    });
+  }
+  return opening;
+}
+
+async function openSession(notice?: string): Promise<void> {
   const { status, data } = await api<SessionStart & { error?: string }>("/api/sessions", { shop: slug, lang, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   if (status === 401) {
     const hadCode = Boolean(accessCode);

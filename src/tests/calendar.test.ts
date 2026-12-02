@@ -9,12 +9,12 @@ import { at, makeShops, NOW, TODAY, TOMORROW, TZ } from "./helpers";
 const booking: BookingDetails = {
   code: "BK-7F3K9Q",
   shopId: "morning-light",
-  shopName: "晨光美髮",
+  shopName: "晨光小舖",
   shopPhone: "+886 2 2345 6789",
   address: "台北市大安區忠孝東路四段 1 號 3 樓",
   timezone: TZ,
-  serviceId: "cut",
-  serviceName: "剪髮",
+  serviceId: "standard",
+  serviceName: "標準服務",
   durationMinutes: 60,
   price: "NT$ 800",
   date: TOMORROW,
@@ -26,7 +26,7 @@ const unfold = (ics: string): string => ics.replace(/\r\n /g, "");
 const lines = (ics: string): string[] => unfold(ics).split("\r\n").filter(Boolean);
 
 test("ics: a booking becomes a REQUEST with the right UTC times, organizer, attendee and reminder", () => {
-  const ics = buildIcs(icsEventFor(booking, { ...options, method: "REQUEST", organizer: { name: "晨光美髮", email: "bot@gmail.com" }, attendees: [{ name: "王小明", email: "ming@example.com" }] }));
+  const ics = buildIcs(icsEventFor(booking, { ...options, method: "REQUEST", organizer: { name: "晨光小舖", email: "bot@gmail.com" }, attendees: [{ name: "王小明", email: "ming@example.com" }] }));
   assert.ok(ics.endsWith("\r\n"));
   const l = lines(ics);
   assert.deepEqual(l.slice(0, 5), ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ai-booking-chatbot//Reservations//EN", "CALSCALE:GREGORIAN", "METHOD:REQUEST"]);
@@ -34,13 +34,13 @@ test("ics: a booking becomes a REQUEST with the right UTC times, organizer, atte
   assert.ok(l.includes("DTSTART:20261202T070000Z"), "15:00 in Taipei is 07:00 UTC");
   assert.ok(l.includes("DTEND:20261202T080000Z"), "60 minutes later");
   assert.ok(l.includes("DTSTAMP:20261201T051300Z") && l.includes("SEQUENCE:0") && l.includes("STATUS:CONFIRMED"));
-  assert.ok(l.includes("SUMMARY:晨光美髮｜剪髮"));
-  assert.ok(l.some((x) => x.startsWith("ORGANIZER;CN=\"晨光美髮\":mailto:bot@gmail.com")));
+  assert.ok(l.includes("SUMMARY:晨光小舖｜標準服務"));
+  assert.ok(l.some((x) => x.startsWith("ORGANIZER;CN=\"晨光小舖\":mailto:bot@gmail.com")));
   assert.ok(l.some((x) => x.startsWith("ATTENDEE;") && x.includes("CN=\"王小明\"") && x.endsWith(":mailto:ming@example.com")));
   const alarm = l.slice(l.indexOf("BEGIN:VALARM"), l.indexOf("END:VALARM") + 1);
   assert.deepEqual(alarm.filter((x) => x.startsWith("TRIGGER") || x.startsWith("ACTION")), ["ACTION:DISPLAY", "TRIGGER:-PT60M"]);
   assert.ok(l.some((x) => x.startsWith("DESCRIPTION:") && x.includes("預約編號：BK-7F3K9Q") && x.includes("NT$ 800")));
-  assert.ok(l.some((x) => x.startsWith("LOCATION:晨光美髮\\, 台北市大安區")));
+  assert.ok(l.some((x) => x.startsWith("LOCATION:晨光小舖\\, 台北市大安區")));
 });
 
 test("ics: a cancellation keeps the UID, raises the sequence and has no reminder", () => {
@@ -59,21 +59,21 @@ test("ics: long lines are folded at 75 octets without splitting a Chinese charac
 });
 
 test("event: titles and descriptions in Chinese and English", () => {
-  assert.equal(eventTitle(booking), "晨光美髮｜剪髮");
-  assert.equal(eventLocation(booking), "晨光美髮, 台北市大安區忠孝東路四段 1 號 3 樓");
+  assert.equal(eventTitle(booking), "晨光小舖｜標準服務");
+  assert.equal(eventLocation(booking), "晨光小舖, 台北市大安區忠孝東路四段 1 號 3 樓");
   const zh = eventDescription(booking);
-  assert.ok(zh.includes("服務：剪髮（60 分鐘）") && zh.includes("15:00–16:00") && zh.includes("店家電話：+886 2 2345 6789") && zh.includes("費用：NT$ 800"));
-  const en: BookingDetails = { ...booking, lang: "en", shopName: "Morning Light", serviceName: "Haircut" };
-  assert.equal(eventTitle(en), "Haircut at Morning Light");
-  assert.ok(eventDescription(en).includes("Service: Haircut (60 min)") && eventDescription(en).includes("3:00 PM–4:00 PM"));
-  assert.equal(eventLocation({ ...booking, address: undefined }), "晨光美髮");
+  assert.ok(zh.includes("服務：標準服務（60 分鐘）") && zh.includes("15:00–16:00") && zh.includes("店家電話：+886 2 2345 6789") && zh.includes("費用：NT$ 800"));
+  const en: BookingDetails = { ...booking, lang: "en", shopName: "Morning Light", serviceName: "Standard service" };
+  assert.equal(eventTitle(en), "Standard service at Morning Light");
+  assert.ok(eventDescription(en).includes("Service: Standard service (60 min)") && eventDescription(en).includes("3:00 PM–4:00 PM"));
+  assert.equal(eventLocation({ ...booking, address: undefined }), "晨光小舖");
 });
 
 test("event: the Add to Google Calendar link carries the same times", () => {
   const url = new URL(googleCalendarUrl(booking));
   assert.equal(url.origin + url.pathname, "https://calendar.google.com/calendar/render");
   assert.equal(url.searchParams.get("action"), "TEMPLATE");
-  assert.equal(url.searchParams.get("text"), "晨光美髮｜剪髮");
+  assert.equal(url.searchParams.get("text"), "晨光小舖｜標準服務");
   assert.equal(url.searchParams.get("dates"), "20261202T070000Z/20261202T080000Z");
   assert.throws(() => googleCalendarUrl({ ...booking, timezone: "America/Los_Angeles", date: "2026-03-08", time: "02:30" }), UnschedulableError);
 });
@@ -82,12 +82,12 @@ test("event: the shop's own calendar entry is in the shop's language and carries
   const [shop] = makeShops();
   const service = shop!.services[0]!;
   const zh = shopCalendarEntry(shop!, service, booking, { name: "王小明", phone: "+886912345678", email: "ming@example.com" });
-  assert.equal(zh.summary, "剪髮｜王小明");
+  assert.equal(zh.summary, "標準服務｜王小明");
   assert.ok(zh.description.includes("顧客：王小明") && zh.description.includes("電話：+886912345678") && zh.description.includes("Email: ming@example.com") && zh.description.includes("預約編號：BK-7F3K9Q"));
   assert.equal(zh.location, "台北市大安區忠孝東路四段 1 號 3 樓");
   const [english] = makeShops((s) => (s.language = "en"));
   const en = shopCalendarEntry(english!, english!.services[0]!, booking, { name: "Ada" });
-  assert.equal(en.summary, "Haircut – Ada");
+  assert.equal(en.summary, "Standard service – Ada");
   assert.ok(en.description.includes("Customer: Ada") && !en.description.includes("Phone"));
 });
 

@@ -11,12 +11,12 @@ import { calendarOf, makeApp, NOW, recipientsOf, toOf, TOMORROW, TZ, type TestAp
 const details = (code: string, over: Partial<BookingDetails> = {}): BookingDetails => ({
   code,
   shopId: "morning-light",
-  shopName: "晨光美髮",
+  shopName: "晨光小舖",
   shopPhone: "+886 2 2345 6789",
   address: "台北市大安區忠孝東路四段 1 號 3 樓",
   timezone: TZ,
-  serviceId: "cut",
-  serviceName: "剪髮",
+  serviceId: "standard",
+  serviceName: "標準服務",
   durationMinutes: 60,
   price: "NT$ 800",
   date: TOMORROW,
@@ -33,9 +33,9 @@ test("customer invite (Chinese): subject, text, HTML and the calendar attachment
   try {
     const mail = composeCustomerInvite(details("BK-AAAAAA"), { email: "ming@example.com", name: "王小明" }, context(app));
     assert.equal(mail.to, "ming@example.com");
-    assert.equal(mail.fromName, "晨光美髮");
-    assert.equal(mail.subject, "預約成功：晨光美髮｜剪髮｜12/2（週三） 15:00");
-    for (const expected of ["預約成功", "剪髮（60 分鐘）", "15:00–16:00", "BK-AAAAAA", "NT$ 800", "+886 2 2345 6789", "加入 Google 日曆"]) assert.ok(mail.text.includes(expected) && mail.html.includes(expected), expected);
+    assert.equal(mail.fromName, "晨光小舖");
+    assert.equal(mail.subject, "預約成功：晨光小舖｜標準服務｜12/2（週三） 15:00");
+    for (const expected of ["預約成功", "標準服務（60 分鐘）", "15:00–16:00", "BK-AAAAAA", "NT$ 800", "+886 2 2345 6789", "加入 Google 日曆"]) assert.ok(mail.text.includes(expected) && mail.html.includes(expected), expected);
     assert.ok(mail.text.includes("如需更改或取消，請致電 +886 2 2345 6789 並告知預約編號 BK-AAAAAA。"), "how to change or cancel");
     assert.equal(mail.ics?.method, "REQUEST");
     assert.ok(mail.ics!.content.includes("DTSTART:20261202T070000Z") && mail.ics!.content.includes("UID:BK-AAAAAA@"));
@@ -48,10 +48,10 @@ test("customer invite (Chinese): subject, text, HTML and the calendar attachment
 test("customer invite (English) and HTML escaping", async () => {
   const app = await makeApp({ calendar: "demo" });
   try {
-    const mail = composeCustomerInvite(details("BK-BBBBBB", { lang: "en", shopName: "Morning <Light> & Co", serviceName: "Haircut" }), { email: "ada@example.com" }, context(app));
-    assert.equal(mail.subject, "Booking confirmed: Haircut at Morning <Light> & Co · Wed 2 Dec 3:00 PM");
+    const mail = composeCustomerInvite(details("BK-BBBBBB", { lang: "en", shopName: "Morning <Light> & Co", serviceName: "Standard service" }), { email: "ada@example.com" }, context(app));
+    assert.equal(mail.subject, "Booking confirmed: Standard service at Morning <Light> & Co · Wed 2 Dec 3:00 PM");
     assert.ok(mail.html.includes("Morning &lt;Light&gt; &amp; Co") && !mail.html.includes("<Light>"));
-    assert.ok(mail.text.includes("Haircut (60 min)") && mail.text.includes("3:00 PM–4:00 PM"));
+    assert.ok(mail.text.includes("Standard service (60 min)") && mail.text.includes("3:00 PM–4:00 PM"));
     assert.ok(composeCustomerInvite(details("BK-CCCCCC"), { email: "a@b.co" }, { config: { ...app.config, mail: { ...app.config.mail, fromName: "預約小幫手" } }, now: NOW }).fromName === "預約小幫手");
   } finally {
     await app.close();
@@ -61,14 +61,14 @@ test("customer invite (English) and HTML escaping", async () => {
 test("shop notice: who booked what, in the shop's language, with or without the invite", async () => {
   const app = await makeApp({ calendar: "demo" });
   try {
-    const base = { shop: app.shop, service: app.shop.services[0]!, booking: details("BK-DDDDDD", { lang: "en", serviceName: "Haircut", shopName: "Morning Light" }), guest: ming };
+    const base = { shop: app.shop, service: app.shop.services[0]!, booking: details("BK-DDDDDD", { lang: "en", serviceName: "Standard service", shopName: "Morning Light" }), guest: ming };
     const live = composeShopNotice({ ...base, attachInvite: false }, { email: "owner@shop.example" }, context(app));
-    assert.equal(live.subject, "新預約：剪髮｜王小明｜12/2（週三） 15:00", "in the shop's language even though the customer chatted in English");
+    assert.equal(live.subject, "新預約：標準服務｜王小明｜12/2（週三） 15:00", "in the shop's language even though the customer chatted in English");
     for (const expected of ["顧客", "王小明", "+886912345678", "ming@example.com", "BK-DDDDDD", "已寫入店家 Google 行事曆"]) assert.ok(live.text.includes(expected), expected);
     assert.equal(live.ics, undefined, "the calendar already has the event: an invite would add a duplicate");
     const offline = composeShopNotice({ ...base, attachInvite: true }, { email: "owner@shop.example", name: "老闆" }, context(app));
     assert.equal(offline.ics?.method, "REQUEST");
-    assert.ok(offline.ics!.content.includes("ATTENDEE") && offline.ics!.content.includes("owner@shop.example") && offline.ics!.content.includes("SUMMARY:晨光美髮｜剪髮"));
+    assert.ok(offline.ics!.content.includes("ATTENDEE") && offline.ics!.content.includes("owner@shop.example") && offline.ics!.content.includes("SUMMARY:晨光小舖｜標準服務"));
   } finally {
     await app.close();
   }

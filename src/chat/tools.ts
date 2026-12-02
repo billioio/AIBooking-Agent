@@ -39,7 +39,7 @@ export const TOOL_SPECS: ToolSpec[] = [
     function: {
       name: "check_availability",
       description:
-        "List the free start times of one service on one date, from the shop's Google Calendar, opening hours and the service's duration. Always call this before offering or proposing a time. If the day is full or closed it also returns the next days that have free times.",
+        "List the free start times of one service on one date, from the shop's Google Calendar, opening hours and the service's duration. Call this before offering times to the customer (it is not needed before propose_booking, which checks the calendar itself). If the day is full or closed it also returns the next days that have free times.",
       parameters: {
         type: "object",
         properties: {
@@ -75,7 +75,7 @@ export const TOOL_SPECS: ToolSpec[] = [
     function: {
       name: "propose_booking",
       description:
-        "Show the customer a confirmation card for one free time. Call it only after check_availability showed the time is free and the customer agreed on service, date and time. The customer confirms on the card; nothing is booked until then.",
+        "Show the customer a confirmation card for one time. Call it as soon as the customer has agreed on service, date and time: it checks the calendar itself, so check_availability first is not needed. If the time is not free it shows no card and returns the nearest free times to offer instead. The customer confirms on the card; nothing is booked until then.",
       parameters: {
         type: "object",
         properties: {
@@ -108,10 +108,13 @@ function unknownService(shop: ShopInfo, id: string | undefined): Record<string, 
   return { error: "unknown_service", message: `There is no service with id "${id ?? ""}".`, valid_service_ids: shop.services.map((s) => s.id) };
 }
 
+// A shop with one service has nothing to choose: whatever id the model passes, or leaves out, it is that service.
+const pickService = (shop: ShopInfo, id: string | undefined): ServiceInfo | undefined => (shop.services.length === 1 ? shop.services[0] : findService(shop, id));
+
 const serviceView = (service: ServiceInfo, lang: Lang) => ({ id: service.id, name: serviceName(service, lang), duration_minutes: service.durationMinutes });
 
 async function checkAvailability(args: Record<string, unknown>, ctx: ToolContext): Promise<Record<string, unknown>> {
-  const service = findService(ctx.shop, str(args.service_id));
+  const service = pickService(ctx.shop, str(args.service_id));
   if (!service) return unknownService(ctx.shop, str(args.service_id));
   const date = str(args.date);
   if (!date) return { error: "missing_arguments", message: "date (YYYY-MM-DD) is required." };
@@ -143,7 +146,7 @@ async function checkAvailability(args: Record<string, unknown>, ctx: ToolContext
 }
 
 async function suggestSlots(args: Record<string, unknown>, ctx: ToolContext): Promise<Record<string, unknown>> {
-  const service = findService(ctx.shop, str(args.service_id));
+  const service = pickService(ctx.shop, str(args.service_id));
   if (!service) return unknownService(ctx.shop, str(args.service_id));
   const from = str(args.from_date) ?? ctx.booking.today(ctx.shop);
   if (!isValidDate(from)) return { error: "date_invalid", message: "from_date must be a real calendar date written as YYYY-MM-DD." };
@@ -159,7 +162,7 @@ async function suggestSlots(args: Record<string, unknown>, ctx: ToolContext): Pr
 }
 
 async function proposeBooking(args: Record<string, unknown>, ctx: ToolContext): Promise<Record<string, unknown>> {
-  const service = findService(ctx.shop, str(args.service_id));
+  const service = pickService(ctx.shop, str(args.service_id));
   if (!service) return unknownService(ctx.shop, str(args.service_id));
   const date = str(args.date);
   const time = str(args.time);
@@ -175,7 +178,9 @@ async function proposeBooking(args: Record<string, unknown>, ctx: ToolContext): 
   }
   if (built.reason === "date") return problemResult(ctx.shop, built.problem);
   if (built.reason === "invalid_time") return { error: "invalid_time", message: "The time must be written as HH:MM (24-hour clock)." };
-  ctx.turn.suggestions = built.next;
+  // The nearest free times of that day become tap targets; when the whole day is full, the next days do.
+  if (built.slots.length) ctx.turn.availability = { serviceId: service.id, date, slots: built.slots };
+  else ctx.turn.suggestions = built.next;
   return { error: "not_available", message: "That time is not free.", nearest_open_times: built.slots, next_available: built.next.map(dayView) };
 }
 

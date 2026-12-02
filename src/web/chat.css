@@ -256,11 +256,39 @@ h1 {
   border-color: var(--accent-line);
   background: var(--accent-soft);
 }
-.starter:hover {
+button.starter:hover {
   border-color: var(--accent-line);
 }
-.starter:active {
+button.starter:active {
   transform: scale(0.985);
+}
+/* A lone card takes the whole row. An information card (a service and its price) is read, not tapped. */
+.starter:only-child {
+  grid-column: 1 / -1;
+}
+.starter.info {
+  min-height: 0;
+  gap: 6px;
+  align-items: center;
+  padding: 14px 16px 15px;
+  text-align: center;
+  cursor: default;
+}
+.starter.info strong {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.starter.info span {
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.starter.info .part {
+  display: inline-block;
+  max-width: 100%;
 }
 .tagline {
   display: flex;
@@ -708,7 +736,4 @@ a:focus-visible {
   .starters {
     grid-template-columns: 1fr;
   }
-}
-#starters {
-  display: none;
 }

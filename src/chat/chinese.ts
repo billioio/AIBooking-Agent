@@ -1,4 +1,4 @@
-// Simplified -> traditional Chinese, so that the guided mode understands a customer who types 剪发 or 预约 as well as 剪髮 or 預約.
+// Simplified -> traditional Chinese, so that the guided mode understands a customer who types 预约 or 标准服务 as well as 預約 or 標準服務.
 //
 // The table holds only characters that exist in Simplified Chinese alone. A character that is also in everyday use in Traditional text
 // (周 后 台 里 干 表 只 ...) is never rewritten: the parser accepts both forms of the few of them that matter (周/週, 后/後).

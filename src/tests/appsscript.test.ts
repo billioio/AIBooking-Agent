@@ -69,8 +69,8 @@ function refused(answer: Json, error: string, message?: RegExp): Json {
 const eventParams = (override: Json = {}): Json => ({
   calendarId: "primary",
   id: "bk7q3m2c9d4e8f1a",
-  summary: "剪髮｜王小明",
-  description: "預約編號：BK-1234\n服務：剪髮（60 分鐘）",
+  summary: "標準服務｜王小明",
+  description: "預約編號：BK-1234\n服務：標準服務（60 分鐘）",
   location: "台北市信義區松高路 1 號",
   start: "2026-12-02T02:00:00.000Z",
   end: "2026-12-02T03:00:00.000Z",
@@ -79,7 +79,7 @@ const eventParams = (override: Json = {}): Json => ({
   ...override,
 });
 
-const mailParams = (override: Json = {}): Json => ({ subject: "新預約：王小明", text: "剪髮 12/2 10:00", ...override });
+const mailParams = (override: Json = {}): Json => ({ subject: "新預約：王小明", text: "標準服務 12/2 10:00", ...override });
 const busyIn = (answer: Json): Array<{ start: string; end: string }> => ok(answer).busy as Array<{ start: string; end: string }>;
 const WINDOW = { timeMin: "2026-12-01T00:00:00.000Z", timeMax: "2026-12-31T00:00:00.000Z" };
 const freebusy = (override: Json = {}): Promise<Json> => call("freebusy", { calendarId: "primary", ...WINDOW, ...override });
@@ -377,8 +377,8 @@ test("script createEvent: writes the event the way Google's API expects and answ
   assert.deepEqual(created(SHOP_CALENDAR), []);
   const [stored] = created();
   assert.equal(stored.id, "bk7q3m2c9d4e8f1a");
-  assert.equal(stored.summary, "剪髮｜王小明");
-  assert.equal(stored.description, "預約編號：BK-1234\n服務：剪髮（60 分鐘）");
+  assert.equal(stored.summary, "標準服務｜王小明");
+  assert.equal(stored.description, "預約編號：BK-1234\n服務：標準服務（60 分鐘）");
   assert.equal(stored.location, "台北市信義區松高路 1 號");
   assert.equal(stored.start, at("2026-12-02T10:00:00+08:00"));
   assert.equal(stored.end, at("2026-12-02T11:00:00+08:00"));
@@ -743,10 +743,10 @@ test("script createEvent: a damaged counter starts again from zero, and an old d
 // ---------- sendMail ----------
 
 test("script sendMail: goes to the owner, from the owner, and says how much quota is left", async () => {
-  const answer = ok(await call("sendMail", mailParams({ html: "<p><b>剪髮</b></p>", replyTo: ADA, name: "晨光美髮" })));
+  const answer = ok(await call("sendMail", mailParams({ html: "<p><b>標準服務</b></p>", replyTo: ADA, name: "晨光小舖" })));
   assert.deepEqual(Object.keys(answer).sort(), ["ok", "owner", "quotaRemaining", "version"]);
   assert.equal(answer.quotaRemaining, 99);
-  assert.deepEqual(fake.mails, [{ to: [FAKE_OWNER], subject: "新預約：王小明", body: "剪髮 12/2 10:00", htmlBody: "<p><b>剪髮</b></p>", replyTo: ADA, name: "晨光美髮" }]);
+  assert.deepEqual(fake.mails, [{ to: [FAKE_OWNER], subject: "新預約：王小明", body: "標準服務 12/2 10:00", htmlBody: "<p><b>標準服務</b></p>", replyTo: ADA, name: "晨光小舖" }]);
   for (const to of [undefined, null, []]) {
     fake.mails.length = 0;
     ok(await call("sendMail", mailParams({ to })));
@@ -754,7 +754,7 @@ test("script sendMail: goes to the owner, from the owner, and says how much quot
   }
   assert.deepEqual(Object.keys(fake.mails[0]).sort(), ["body", "subject", "to"], "optional parts that were not given are not passed on");
   ok(await call("sendMail", mailParams({ to: [FAKE_OWNER.toUpperCase()], html: "", replyTo: "", name: "  " })));
-  assert.deepEqual(fake.mails.at(-1), { to: [FAKE_OWNER.toUpperCase()], subject: "新預約：王小明", body: "剪髮 12/2 10:00" });
+  assert.deepEqual(fake.mails.at(-1), { to: [FAKE_OWNER.toUpperCase()], subject: "新預約：王小明", body: "標準服務 12/2 10:00" });
   fake.mailQuota = 0;
   refused(await call("sendMail", mailParams()), "quota", /daily e-mail limit/);
   fake.mailQuota = 1;
@@ -924,8 +924,8 @@ const live = (options: Partial<AppsScriptOptions> = {}) => createAppsScript(brid
 
 const newEvent = (override: Partial<NewEvent> = {}): NewEvent => ({
   id: "bk7q3m2c9d4e8f1a",
-  summary: "剪髮｜王小明",
-  description: "預約編號：BK-1234\n服務：剪髮（60 分鐘）",
+  summary: "標準服務｜王小明",
+  description: "預約編號：BK-1234\n服務：標準服務（60 分鐘）",
   location: "台北市信義區松高路 1 號",
   start: at("2026-12-02T10:00:00+08:00"),
   end: at("2026-12-02T11:00:00+08:00"),
@@ -984,7 +984,7 @@ function stubbed(handler: (call: StubCall, index: number) => Response | Promise<
   return { ...createAppsScript({ url: PROD_URL, secret: SECRET, fetch: stub.fetch, timeoutMs: 2000, ...options }), calls: stub.calls };
 }
 
-const mail = (override: Partial<OutgoingMail> = {}): OutgoingMail => ({ fromName: "晨光美髮", fromEmail: "bot@gmail.example", to: FAKE_OWNER, subject: "新預約：王小明", text: "剪髮 12/2 10:00", html: "<p>剪髮</p>", ...override });
+const mail = (override: Partial<OutgoingMail> = {}): OutgoingMail => ({ fromName: "晨光小舖", fromEmail: "bot@gmail.example", to: FAKE_OWNER, subject: "新預約：王小明", text: "標準服務 12/2 10:00", html: "<p>標準服務</p>", ...override });
 
 test("adapter: only a script.google.com web app URL is accepted, and the error never shows what was given", () => {
   const id = "AKfycbzExample_id-1234567890";
@@ -1363,7 +1363,7 @@ test("adapter: what the script says is shown tidied, cut short, and without the 
   const cut = await expectError(long.calendar.busy(primary, DEC2.from, DEC2.to), { code: "unavailable", definite: true, message: /answered internal: y+…$/ });
   assert.ok(cut.message.length < 340, `${cut.message.length} characters`);
   const mailError = stubbed(viaEcho(() => scriptSays({ ok: false, error: "internal", message: `Google could not send the e-mail: ${mail().subject} ${mail().text} ${mail().html} ${FAKE_OWNER} ${mail().fromName}` })));
-  await assert.rejects(new ScriptMailer(mailError.client).send(mail({ replyTo: ADA })), (thrown: unknown) => thrown instanceof Error && !PRIVATE_TEXT.some((text) => thrown.message.includes(text)) && !thrown.message.includes("晨光美髮"));
+  await assert.rejects(new ScriptMailer(mailError.client).send(mail({ replyTo: ADA })), (thrown: unknown) => thrown instanceof Error && !PRIVATE_TEXT.some((text) => thrown.message.includes(text)) && !thrown.message.includes("晨光小舖"));
 });
 
 test("adapter: an answer that is not the script's, or is of another version, is not trusted", async () => {
@@ -1594,8 +1594,8 @@ test("adapter createEvent: books the event, has Google invite the guests, and sa
   assert.deepEqual([result.id, result.existed, result.invited], ["bk7q3m2c9d4e8f1a", false, true]);
   assert.match(result.link ?? "", /^https:\/\/www\.google\.com\/calendar\/event\?eid=/);
   const [stored] = created();
-  assert.equal(stored.summary, "剪髮｜王小明");
-  assert.equal(stored.description, "預約編號：BK-1234\n服務：剪髮（60 分鐘）");
+  assert.equal(stored.summary, "標準服務｜王小明");
+  assert.equal(stored.description, "預約編號：BK-1234\n服務：標準服務（60 分鐘）");
   assert.equal(stored.location, "台北市信義區松高路 1 號");
   assert.deepEqual(stored.extendedProperties, { private: { bookingCode: "BK-1234", shopId: "shop1" } });
   assert.equal([stored.start, stored.end].join(), [at("2026-12-02T10:00:00+08:00"), at("2026-12-02T11:00:00+08:00")].join());
@@ -1791,15 +1791,15 @@ test("mailer: sends the notice through MailApp as the owner and gives a receipt 
   assert.equal(mailer.mode, "script");
   const receipt = await mailer.send(mail({ replyTo: ADA, subject: "新預約：王小明\r\nBcc: attacker@example.com", ics: { method: "REQUEST", content: "BEGIN:VCALENDAR" } }));
   assert.deepEqual(receipt, { id: "", mode: "script" });
-  assert.deepEqual(fake.mails, [{ to: [FAKE_OWNER], subject: "新預約：王小明 Bcc: attacker@example.com", body: "剪髮 12/2 10:00", htmlBody: "<p>剪髮</p>", replyTo: ADA, name: "晨光美髮" }]);
+  assert.deepEqual(fake.mails, [{ to: [FAKE_OWNER], subject: "新預約：王小明 Bcc: attacker@example.com", body: "標準服務 12/2 10:00", htmlBody: "<p>標準服務</p>", replyTo: ADA, name: "晨光小舖" }]);
   assert.equal(client.ownerEmail(), FAKE_OWNER);
 
   fake.mails.length = 0;
   await mailer.send(mail({ html: "", replyTo: undefined, fromName: "" }));
-  assert.deepEqual(fake.mails, [{ to: [FAKE_OWNER], subject: "新預約：王小明", body: "剪髮 12/2 10:00" }], "empty parts are not sent");
+  assert.deepEqual(fake.mails, [{ to: [FAKE_OWNER], subject: "新預約：王小明", body: "標準服務 12/2 10:00" }], "empty parts are not sent");
   const bodies = fake.requests.filter((r) => r.method === "POST").map((r) => JSON.parse(r.body) as Json);
-  assert.deepEqual(bodies[0], { v: 1, secret: SECRET, action: "sendMail", to: [FAKE_OWNER], subject: "新預約：王小明 Bcc: attacker@example.com", text: "剪髮 12/2 10:00", html: "<p>剪髮</p>", replyTo: ADA, name: "晨光美髮" });
-  assert.deepEqual(bodies[1], { v: 1, secret: SECRET, action: "sendMail", to: [FAKE_OWNER], subject: "新預約：王小明", text: "剪髮 12/2 10:00" });
+  assert.deepEqual(bodies[0], { v: 1, secret: SECRET, action: "sendMail", to: [FAKE_OWNER], subject: "新預約：王小明 Bcc: attacker@example.com", text: "標準服務 12/2 10:00", html: "<p>標準服務</p>", replyTo: ADA, name: "晨光小舖" });
+  assert.deepEqual(bodies[1], { v: 1, secret: SECRET, action: "sendMail", to: [FAKE_OWNER], subject: "新預約：王小明", text: "標準服務 12/2 10:00" });
   fake.mailQuota = 7;
   await mailer.send(mail());
   assert.equal(fake.mailQuota, 6);
@@ -1849,9 +1849,9 @@ test("mailer verify: passes when the bridge answers, and says in words what is w
 
 test("mailer: Chinese text and its length survive the round trip", async () => {
   const { client } = live();
-  const text = "預約編號：BK-1234\n服務：剪髮（60 分鐘）\n店家：晨光美髮 ☺ 𠮷野家";
-  await new ScriptMailer(client).send(mail({ subject: "新預約：王小明 — 剪髮 𠮷", text, html: `<p>${text.replace(/\n/g, "<br>")}</p>`, fromName: "晨光美髮｜台北" }));
-  assert.deepEqual(fake.mails.map((m) => [m.subject, m.body, m.htmlBody, m.name]), [["新預約：王小明 — 剪髮 𠮷", text, `<p>${text.replace(/\n/g, "<br>")}</p>`, "晨光美髮｜台北"]]);
+  const text = "預約編號：BK-1234\n服務：標準服務（60 分鐘）\n店家：晨光小舖 ☺ 𠮷野家";
+  await new ScriptMailer(client).send(mail({ subject: "新預約：王小明 — 標準服務 𠮷", text, html: `<p>${text.replace(/\n/g, "<br>")}</p>`, fromName: "晨光小舖｜台北" }));
+  assert.deepEqual(fake.mails.map((m) => [m.subject, m.body, m.htmlBody, m.name]), [["新預約：王小明 — 標準服務 𠮷", text, `<p>${text.replace(/\n/g, "<br>")}</p>`, "晨光小舖｜台北"]]);
 });
 
 test("createAppsScript: one client serves the calendar and the mailer, and the options reach it", async () => {
@@ -2070,15 +2070,15 @@ test("fake apps script: the web app answers like a deployed one: a 302 to a one-
 });
 
 test("fake apps script: the body is read in the charset it declares, and ISO-8859-1 without one", async () => {
-  const body = JSON.stringify({ v: 1, secret: SECRET, action: "sendMail", subject: "剪髮", text: "字" });
+  const body = JSON.stringify({ v: 1, secret: SECRET, action: "sendMail", subject: "預約", text: "字" });
   ok(await bridge(body));
-  assert.equal(fake.mails.at(-1)?.subject, "剪髮");
+  assert.equal(fake.mails.at(-1)?.subject, "預約");
   const naked = await bridge(body, { "content-type": "text/plain" });
   ok(naked);
-  assert.notEqual(fake.mails.at(-1)?.subject, "剪髮", "without a charset the text is garbled, as it would be for a client that forgets it");
+  assert.notEqual(fake.mails.at(-1)?.subject, "預約", "without a charset the text is garbled, as it would be for a client that forgets it");
   assert.equal(fake.mails.at(-1)?.subject.length, 6, "three UTF-8 bytes per character, read as three characters each");
   ok(await bridge(body, { "content-type": "text/plain; charset=UTF-8" }));
-  assert.equal(fake.mails.at(-1)?.subject, "剪髮");
+  assert.equal(fake.mails.at(-1)?.subject, "預約");
 });
 
 test("fake apps script: a script that is broken, or has no doPost, gets Google's error page", async () => {

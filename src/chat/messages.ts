@@ -13,6 +13,8 @@ export type InviteState = "sent" | "sending" | "failed" | "skipped";
 
 export interface Messages {
   greeting(shop: string, services: ServiceLine[]): string;
+  /** "標準服務・60 分鐘・NT$ 800": one service on one line. */
+  serviceLine(service: ServiceLine): string;
   askService: string;
   serviceNotRecognized: string;
   chooseOneService(names: string[]): string;
@@ -35,7 +37,7 @@ export interface Messages {
 
   sessionExpired: string;
   calendarDown(phone?: string): string;
-  aiDown(reason: string): string;
+  aiDown: string;
   fallbackProposal: string;
   fallbackLost: string;
   tooManyTurns: string;
@@ -49,12 +51,15 @@ export interface Messages {
   unknownOutcome(phone?: string): string;
   calendarRejected(phone?: string): string;
   tooManyBookings: string;
-  dismissed: string;
+  /** The customer closed the confirmation card. A shop with one service has no other service to offer. */
+  dismissed(oneService: boolean): string;
   booked(service: string, date: string, time: string, code: string): string;
   invite(state: InviteState, mode: "smtp" | "file" | "script" | "calendar" | undefined, recipients: string[], reason?: string): string;
 }
 
 const people = (phone?: string, wrap = true): string => (phone ? (wrap ? `（${phone}）` : phone) : "");
+const zhLine = (s: ServiceLine): string => `${s.name}・${s.durationMinutes} 分鐘${s.price ? `・${s.price}` : ""}`;
+const enLine = (s: ServiceLine): string => `${s.name} · ${s.durationMinutes} min${s.price ? ` · ${s.price}` : ""}`;
 const ZH_PART: Record<DayPart, string> = { morning: "上午", noon: "中午", afternoon: "下午", evening: "晚上" };
 const EN_PART: Record<DayPart, string> = { morning: "morning", noon: "lunchtime", afternoon: "afternoon", evening: "evening" };
 
@@ -63,8 +68,9 @@ const zhTW: Messages = {
     [
       `您好！歡迎來到「${shop}」。我是 AI 預約助理，會依店家行事曆幫您查詢空檔並完成預約。`,
       `服務項目：${services.map((s) => `${s.name}（${s.durationMinutes} 分鐘${s.price ? `・${s.price}` : ""}）`).join("、")}`,
-      "請告訴我想預約的服務與時間，例如：「明天下午三點剪髮」。",
+      services.length === 1 ? "請告訴我想預約的日期與時間，例如：「明天下午三點」。" : `請告訴我想預約的服務與時間，例如：「明天下午三點${services[0]!.name}」。`,
     ].join("\n"),
+  serviceLine: zhLine,
   askService: "請問想預約哪一項服務？",
   serviceNotRecognized: "我不確定您想預約哪一項服務。",
   chooseOneService: (names) => `請問您想先預約哪一項：${names.map((n) => `「${n}」`).join("還是")}？一次可以預約一項服務。`,
@@ -89,7 +95,7 @@ const zhTW: Messages = {
   menu: (lines, all) =>
     [
       all ? "我們提供以下服務：" : "您問的服務如下：",
-      ...lines.map((s) => `• ${s.name}・${s.durationMinutes} 分鐘${s.price ? `・${s.price}` : ""}`),
+      ...lines.map((s) => `• ${zhLine(s)}`),
       lines.length === 1 ? "想預約的話，請告訴我哪一天。" : "想預約哪一項呢？",
     ].join("\n"),
   earliest: (service, minutes, options) => `「${service}」（${minutes} 分鐘）最快可以預約的時段：${options}。請點選一個，或告訴我其他日期。`,
@@ -104,7 +110,7 @@ const zhTW: Messages = {
 
   sessionExpired: "這次對話已逾時，已為您開啟新的對話。",
   calendarDown: (phone) => `目前無法讀取店家的行事曆，請稍後再試${phone ? `，或直接致電店家（${phone}）` : ""}。`,
-  aiDown: (reason) => `AI 服務暫時沒有回應（${reason}），已切換為引導模式。`,
+  aiDown: "AI 助理目前忙線中，這則訊息先用引導模式回覆。",
   fallbackProposal: "已為您查到可預約的時段，請在下方確認。",
   fallbackLost: "抱歉，我沒能完成這個請求。可以換個說法再試一次嗎？",
   tooManyTurns: "這段對話已經很長了，請按「新對話」重新開始。",
@@ -118,7 +124,7 @@ const zhTW: Messages = {
   unknownOutcome: (phone) => `無法確認預約是否已寫入行事曆。請再按一次「確認預約」（不會重複預約）${phone ? `，或致電店家（${phone}）` : ""}。`,
   calendarRejected: (phone) => `店家的行事曆暫時無法接受這筆預約，請直接致電店家${people(phone)}。`,
   tooManyBookings: "這個 Email 今天已經預約太多次了，請明天再試，或直接致電店家。",
-  dismissed: "沒問題，我還沒有為您預約。要換其他時間、換一天，還是換其他服務？",
+  dismissed: (oneService) => (oneService ? "沒問題，我還沒有為您預約。要換其他時間，還是換一天？" : "沒問題，我還沒有為您預約。要換其他時間、換一天，還是換其他服務？"),
   booked: (service, date, time, code) => `預約成功！「${service}」${date} ${time}，預約編號 ${code}。`,
   invite: (state, mode, recipients, reason) => {
     const to = recipients.join("、");
@@ -141,8 +147,9 @@ const en: Messages = {
     [
       `Hi! Welcome to ${shop}. I'm the AI booking assistant: I check the shop's calendar for free times and book your appointment.`,
       `Services: ${services.map((s) => `${s.name} (${s.durationMinutes} min${s.price ? `, ${s.price}` : ""})`).join(", ")}`,
-      "Tell me the service and time you'd like, for example “a haircut tomorrow at 3pm”.",
+      services.length === 1 ? "Tell me the date and time you'd like, for example “tomorrow at 3pm”." : `Tell me the service and time you'd like, for example “${services[0]!.name} tomorrow at 3pm”.`,
     ].join("\n"),
+  serviceLine: enLine,
   askService: "Which service would you like?",
   serviceNotRecognized: "I couldn't tell which service you mean.",
   chooseOneService: (names) => `Which one would you like to book first: ${names.join(" or ")}? I can book one service at a time.`,
@@ -167,7 +174,7 @@ const en: Messages = {
   menu: (lines, all) =>
     [
       all ? "Here's what we offer:" : "Here's what you asked about:",
-      ...lines.map((s) => `• ${s.name} · ${s.durationMinutes} min${s.price ? ` · ${s.price}` : ""}`),
+      ...lines.map((s) => `• ${enLine(s)}`),
       lines.length === 1 ? "If you'd like to book it, tell me which day." : "Which one would you like to book?",
     ].join("\n"),
   earliest: (service, minutes, options) => `The earliest free times for ${service} (${minutes} min): ${options}. Pick one, or tell me another day.`,
@@ -182,7 +189,7 @@ const en: Messages = {
 
   sessionExpired: "That chat expired, so I started a new one.",
   calendarDown: (phone) => `I can't read the shop's calendar right now. Please try again in a minute${phone ? `, or call the shop on ${phone}` : ""}.`,
-  aiDown: (reason) => `The AI service isn't answering (${reason}). I switched this chat to guided mode.`,
+  aiDown: "The AI assistant is busy right now, so I answered this one in guided mode.",
   fallbackProposal: "I found a free time for you. Please check the card below.",
   fallbackLost: "Sorry, I didn't manage to finish that. Could you say it another way?",
   tooManyTurns: "This chat has become very long. Please tap “New chat” to start again.",
@@ -196,7 +203,7 @@ const en: Messages = {
   unknownOutcome: (phone) => `I couldn't tell whether the booking reached the calendar. Tap Confirm again (it can't book twice)${phone ? ` or call the shop on ${phone}` : ""}.`,
   calendarRejected: (phone) => `The shop's calendar couldn't accept this booking. Please call the shop${phone ? ` on ${phone}` : ""}.`,
   tooManyBookings: "This e-mail address has made too many bookings today. Please try again tomorrow or call the shop.",
-  dismissed: "No problem, I haven't booked anything. Want a different time, another day or another service?",
+  dismissed: (oneService) => (oneService ? "No problem, I haven't booked anything. Want a different time or another day?" : "No problem, I haven't booked anything. Want a different time, another day or another service?"),
   booked: (service, date, time, code) => `Booked! ${service}, ${date} at ${time}. Booking code ${code}.`,
   invite: (state, mode, recipients, reason) => {
     const to = recipients.join(", ");

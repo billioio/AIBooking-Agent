@@ -12,6 +12,7 @@ test("chinese: every simplified character in the table has its own traditional f
 
 test("chinese: booking words are rewritten, characters that traditional text uses as well are not", () => {
   assert.equal(toTraditional("明天下午2点30分剪发"), "明天下午2點30分剪髮");
+  assert.equal(toTraditional("预约标准服务、加长服务、专属顾问和尊荣服务"), "預約標準服務、加長服務、專屬顧問和尊榮服務", "the services of the sample shop");
   assert.equal(toTraditional("预约烫发护发，价格多少钱？"), "預約燙髮護髮，價格多少錢？");
   assert.equal(toTraditional("几点钟"), "幾點鐘");
   assert.equal(toTraditional("周六后天台里干表只"), "周六后天台里干表只", "left as typed: the parser reads both forms of the few that matter");

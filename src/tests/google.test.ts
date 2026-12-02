@@ -35,7 +35,7 @@ const DEC2 = { from: at("2026-12-02T00:00:00+08:00"), to: at("2026-12-03T00:00:0
 
 const newEvent = (override: Partial<NewEvent> = {}): NewEvent => ({
   id: "bk7q3m2c9d4e8f1a",
-  summary: "Haircut - Ada Lovelace",
+  summary: "Standard service - Ada Lovelace",
   description: "Customer: Ada Lovelace\nPhone: +6591234567\nBooking code: BK-1234",
   location: "12 Club St, Singapore",
   start: at("2026-12-02T10:00:00+08:00"),
@@ -44,7 +44,7 @@ const newEvent = (override: Partial<NewEvent> = {}): NewEvent => ({
   extra: { bookingCode: "BK-1234", shopId: "shop1" },
   ...override,
 });
-const PRIVATE_TEXT = ["Ada Lovelace", "+6591234567", "BK-1234", "Haircut"];
+const PRIVATE_TEXT = ["Ada Lovelace", "+6591234567", "BK-1234", "Standard service"];
 
 const key = () => parseServiceAccountKey(fake.serviceAccount.json);
 const serviceAccount = (options: ServiceAccountAuthOptions = {}) => new ServiceAccountAuth(key(), { tokenUrl: fake.tokenUrl, timeoutMs: 5000, ...options });
@@ -608,7 +608,7 @@ test("google createEvent: sends the event the way Google's API expects and retur
   assert.equal(call.headers.get("content-type"), "application/json");
   assert.deepEqual(JSON.parse(call.body), {
     id: event.id,
-    summary: "Haircut - Ada Lovelace",
+    summary: "Standard service - Ada Lovelace",
     description: event.description,
     location: "12 Club St, Singapore",
     start: { dateTime: "2026-12-02T02:00:00.000Z", timeZone: "Asia/Singapore" },

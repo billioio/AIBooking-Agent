@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { request } from "node:http";
 import { after, before, test } from "node:test";
-import type { ConfirmResult, SessionStart, TurnResult } from "../chat/views";
+import type { ConfirmResult, SessionStart, ShopView, TurnResult } from "../chat/views";
 import { parseShops, SAMPLE_SHOPS } from "../core/shops";
 import { makeApp, makeShops, postJson, type TestApp } from "./helpers";
 
@@ -26,10 +26,10 @@ test("the shop's link opens a page with the shop's name and a LINE-friendly prev
   assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
   const html = await response.text();
   assert.ok(html.includes('<html lang="zh-TW">'));
-  assert.ok(html.includes("<title>晨光美髮｜AI 預約助理</title>"));
-  assert.ok(html.includes('<strong id="drawer-shop">晨光美髮</strong>'));
-  assert.ok(html.includes('<h1 id="product">AI 預約助理</h1>') && html.includes('<span id="logo" class="avatar small" aria-hidden="true">💇</span>'), "the header shows the product name and the shop's avatar before any script runs");
-  assert.ok(html.includes('<meta property="og:title" content="晨光美髮｜AI 預約助理" />'));
+  assert.ok(html.includes("<title>晨光小舖｜AI 預約助理</title>"));
+  assert.ok(html.includes('<strong id="drawer-shop">晨光小舖</strong>'));
+  assert.ok(html.includes('<h1 id="product">AI 預約助理</h1>') && html.includes('<span id="logo" class="avatar small" aria-hidden="true">🛍️</span>'), "the header shows the product name and the shop's avatar before any script runs");
+  assert.ok(html.includes('<meta property="og:title" content="晨光小舖｜AI 預約助理" />'));
   assert.ok(html.includes(`<meta property="og:url" content="${app.config.publicOrigin}/s/morning-light" />`));
   assert.ok(html.includes('<meta property="og:description" content="用 AI 聊天選擇服務與時間'));
   assert.ok(!html.includes("{{") && !html.includes("og:image"), "no template leftovers; no picture when the shop has none");
@@ -38,11 +38,41 @@ test("the shop's link opens a page with the shop's name and a LINE-friendly prev
   assert.ok(response.headers.get("content-security-policy")?.includes("script-src 'self'"));
 
   const english = await (await get(app.base, "/s/morning-light?lang=en&openExternalBrowser=1")).text();
-  assert.ok(english.includes('<html lang="en">') && english.includes("<title>Morning Light Hair Studio｜AI booking assistant</title>"));
+  assert.ok(english.includes('<html lang="en">') && english.includes("<title>Morning Light Shop｜AI booking assistant</title>"));
   const head = await get(app.base, "/s/morning-light", { method: "HEAD" });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), "");
   assert.ok(Number(head.headers.get("content-length")) > 500);
+});
+
+test("the page carries its shop, so the first screen is complete before the chat asks the server for anything", async () => {
+  const unescape = (value: string): string => value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const shopOf = (html: string): ShopView => {
+    const raw = /<body data-shop="([^"]*)"/.exec(html)?.[1];
+    assert.ok(raw, "the shop is in the page");
+    return JSON.parse(unescape(raw)) as ShopView;
+  };
+  const view = shopOf(await (await get(app.base, "/s/morning-light")).text());
+  assert.equal(view.id, "morning-light");
+  assert.deepEqual(view.starters["zh-TW"].map((card) => card.title), ["查詢空檔", "最快時段", "週末下午", "服務與價格"]);
+  assert.equal(view.services.length, 4);
+  // a name with quotes and tags cannot break out of the attribute
+  const shopApp = await makeApp({ shops: makeShops((s) => (s.name = 'A & <b>"B"</b>')), smtp: false, calendar: "demo" });
+  try {
+    const html = await (await get(shopApp.base, "/s/morning-light")).text();
+    assert.equal(shopOf(html).name, 'A & <b>"B"</b>');
+    assert.ok(!html.includes("<b>"));
+  } finally {
+    await shopApp.close();
+  }
+  // behind an access code the page is as private as the API
+  const locked = await makeApp({ smtp: false, calendar: "demo", env: { ACCESS_CODE: "open-sesame" } });
+  try {
+    const html = await (await get(locked.base, "/s/morning-light")).text();
+    assert.ok(html.includes('<body data-shop="">') && !html.includes("2345 6789") && !html.includes("忠孝東路"), "no phone number or address in a locked page");
+  } finally {
+    await locked.close();
+  }
 });
 
 test("the shop's name and picture are escaped into the page", async () => {
@@ -110,7 +140,7 @@ test("a whole booking over HTTP: session, chat, confirm, then the signed calenda
   const sessionId = await startChat(app);
   const bad = await postJson<SessionStart>(app.base, "/api/sessions", { shop: "nope" });
   assert.equal(bad.status, 404);
-  const chat = await postJson<TurnResult>(app.base, "/api/chat", { sessionId, message: "明天下午五點剪髮", lang: "zh-TW" });
+  const chat = await postJson<TurnResult>(app.base, "/api/chat", { sessionId, message: "明天下午五點標準服務", lang: "zh-TW" });
   assert.equal(chat.status, 200);
   assert.ok(chat.data.proposal);
   const wrong = await postJson<ConfirmResult>(app.base, `/api/proposals/${chat.data.proposal.id}/confirm`, { sessionId, name: "x", phone: "1", email: "" });
@@ -183,10 +213,10 @@ test("abuse limits: sessions per hour, messages per minute, bookings per day", a
       const chat = await postJson<TurnResult>(limited.base, "/api/chat", { sessionId: first, message });
       return postJson<ConfirmResult>(limited.base, `/api/proposals/${chat.data.proposal!.id}/confirm`, { sessionId: first, ...ming });
     };
-    const bad = await postJson<TurnResult>(limited.base, "/api/chat", { sessionId: first, message: "明天上午十點剪髮" });
+    const bad = await postJson<TurnResult>(limited.base, "/api/chat", { sessionId: first, message: "明天上午十點標準服務" });
     assert.equal((await postJson(limited.base, `/api/proposals/${bad.data.proposal!.id}/confirm`, { sessionId: first, name: "x" })).status, 422, "a mistyped form does not use up the day's allowance");
     assert.equal((await postJson(limited.base, `/api/proposals/${bad.data.proposal!.id}/confirm`, { sessionId: first, ...ming })).status, 200);
-    const second = await book("明天上午十一點剪髮");
+    const second = await book("明天上午十一點標準服務");
     assert.equal(second.status, 429);
     assert.equal(limited.calendar.kind, "demo");
   } finally {

@@ -32,7 +32,7 @@ const signingSecret = ledger.secret(config.signingSecret);
 const { calendar, mailer, ownerEmail } = createBackends(config, shops);
 const booking = new BookingService({ calendar, ledger, log, cacheMs: config.calendar.cacheMs });
 const invites = new InviteService({ config, ledger, mailer, log, calendarIsLive: calendar.kind !== "demo", ownerEmail });
-const llm = config.llm.enabled && config.llm.model ? new OpenAiCompatibleClient({ baseUrl: config.llm.baseUrl, apiKey: config.llm.apiKey, model: config.llm.model, timeoutMs: config.llm.timeoutMs }, createOutboundFetch(config.proxy)) : null;
+const llm = config.llm.enabled && config.llm.model ? new OpenAiCompatibleClient({ baseUrl: config.llm.baseUrl, apiKey: config.llm.apiKey, model: config.llm.model, timeoutMs: config.llm.timeoutMs, reasoningEffort: config.llm.reasoningEffort }, createOutboundFetch(config.proxy)) : null;
 const chat = new ChatService({ config, shops, booking, llm, invites, signingSecret, log });
 // The web files sit next to this file (dist/server.mjs, dist/web/), wherever the server is started from.
 const server = createApp({ config, chat, shops, booking, mailMode: mailer.mode, signingSecret, log, webRoot: fileURLToPath(new URL("./web", import.meta.url)) });

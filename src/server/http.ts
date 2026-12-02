@@ -6,7 +6,7 @@ import { join, normalize, resolve, sep } from "node:path";
 import { icsEventFor, verifyDownload } from "../calendar/event";
 import { buildIcs } from "../calendar/ics";
 import type { BookingService } from "../booking/service";
-import type { ChatService } from "../chat/service";
+import { shopView, type ChatService } from "../chat/service";
 import { hostNameOf, type Config } from "../core/config";
 import type { Logger } from "../core/log";
 import { shopName } from "../core/shops";
@@ -133,7 +133,9 @@ export function createApp(deps: AppDeps): Server {
   }
 
   // The page behind a shop's link. The shop's name and a short description go into the <head> (and the Open Graph tags that LINE
-  // reads for the link preview) on the server, so the preview is right before any script runs.
+  // reads for the link preview) on the server, so the preview is right before any script runs. The shop itself (its cards, services and
+  // hours) goes into the page too, so the first screen is complete before the chat has asked the server for anything; behind an access
+  // code it stays out of the page, as it stays out of the API.
   async function shopPage(res: ServerResponse, shop: ShopInfo | undefined, url: URL, head: boolean): Promise<void> {
     const asked = url.searchParams.get("lang");
     const lang: Lang = asked && isLang(asked) ? asked : (shop?.language ?? "zh-TW");
@@ -154,6 +156,7 @@ export function createApp(deps: AppDeps): Server {
       .replaceAll("{{SHOP}}", () => esc(shop ? shopName(shop, lang) : PRODUCT[lang]))
       .replaceAll("{{PRODUCT}}", () => esc(PRODUCT[lang]))
       .replaceAll("{{AVATAR}}", () => esc(avatar))
+      .replaceAll("{{SHOP_DATA}}", () => (shop && !config.accessCode ? esc(JSON.stringify(shopView(shop, lang))) : ""))
       .replaceAll("{{HEAD}}", () => tags);
     send(res, 200, head ? "" : page, "text/html; charset=utf-8", { "cache-control": "no-cache", ...(head ? { "content-length": String(Buffer.byteLength(page)) } : {}) });
   }

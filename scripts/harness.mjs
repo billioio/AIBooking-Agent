@@ -65,6 +65,7 @@ export const toOf = (mail) => (Array.isArray(mail.parsed.to) ? mail.parsed.to : 
 /**
  * options.decide(messages) -> assistant message: starts a fake OpenAI-compatible model that answers with it.
  * options.env: extra environment for the booking server.
+ * options.editShop(shop): changes the example shop before the server reads it (for instance, to give it one service).
  * options.calendar: "google" (default, the fake Google service), "script" (the fake Apps Script web app running the real
  * Code.gs: bookings go to the owner's calendar, Google invites the customer, the notice goes through the script) or "demo".
  */
@@ -84,6 +85,7 @@ export async function startStack(options = {}) {
   const shops = JSON.parse(readFileSync("config/shops.example.json", "utf8"));
   Object.assign(shops.shops[0], { calendarId: CALENDAR_ID, notifyEmail: "owner@shop.example", ...(options.demoBusy ? {} : { demoBusy: [] }) });
   if (mode === "script") delete shops.shops[0].notifyEmail;
+  options.editShop?.(shops.shops[0]);
   const shopsFile = join(work, "shops.json");
   writeFileSync(shopsFile, JSON.stringify(shops));
 

@@ -1,5 +1,5 @@
 // Shop configuration: who the shop is, which services it sells, when it is open and which Google Calendar holds its appointments.
-// Read from a JSON file (SHOPS_FILE, default config/shops.json); without one a sample hair salon is used so the app runs out of the box.
+// Read from a JSON file (SHOPS_FILE, default config/shops.json); without one a sample shop is used so the app runs out of the box.
 import { existsSync, readFileSync } from "node:fs";
 import { isEmail } from "./config";
 import { formatHm, isValidDate, isValidTimeZone, parseHm } from "./time";
@@ -119,7 +119,7 @@ function parseDemoBusy(raw: unknown, at: string, problems: string[]): DemoBusyRu
 function parseStarters(raw: unknown, at: string, problems: string[]): StarterConfig[] | undefined {
   if (raw === undefined) return undefined;
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > 4) {
-    problems.push(`${at} must list 1 to 4 cards such as {"title": "最快時段", "text": "最快什麼時候可以染髮？"}`);
+    problems.push(`${at} must list 1 to 4 cards such as {"title": "最快時段", "text": "最快什麼時候可以預約？"}`);
     return undefined;
   }
   const cards: StarterConfig[] = [];
@@ -136,11 +136,14 @@ function parseStarters(raw: unknown, at: string, problems: string[]): StarterCon
       }
       return value.trim();
     };
+    const info = isRecord(item) ? item.info : undefined;
+    if (info !== undefined && typeof info !== "boolean") problems.push(`${at}[${index}].info must be true or false`);
     const title = text("title", true, 30);
-    const body = text("text", true, 120);
+    // Only an information card may leave the text out; that it then has one service to take it from is checked with the services.
+    const body = text("text", info !== true, 120);
     const titleEn = text("titleEn", false, 30);
     const bodyEn = text("textEn", false, 120);
-    if (title && body) cards.push({ title, text: body, ...(titleEn ? { titleEn } : {}), ...(bodyEn ? { textEn: bodyEn } : {}) });
+    if (title && (body || info === true)) cards.push({ title, ...(body ? { text: body } : {}), ...(titleEn ? { titleEn } : {}), ...(bodyEn ? { textEn: bodyEn } : {}), ...(info === true ? { info: true } : {}) });
   });
   return cards;
 }
@@ -211,6 +214,10 @@ function parseShop(raw: unknown, at: string, problems: string[]): ShopInfo | und
       services.push(service);
     });
   }
+  const bareCard = starters?.findIndex((card) => !card.text) ?? -1;
+  if (bareCard >= 0 && Array.isArray(servicesRaw) && servicesRaw.length !== 1) {
+    problems.push(`${at}.starters[${bareCard}].text is required: only an "info" card of a shop with exactly one service may leave it out (it then shows that service's name, minutes and price)`);
+  }
 
   const hours = parseHours(raw.hours, `${at}.hours`, problems);
   const slotStepMinutes = int("slotStepMinutes", 30, 5, 240);
@@ -272,11 +279,11 @@ export const SAMPLE_SHOPS = {
   shops: [
     {
       id: "morning-light",
-      name: "晨光美髮",
-      nameEn: "Morning Light Hair Studio",
-      tagline: "剪燙染護・設計師一對一",
-      taglineEn: "Cuts, colour, perms and care · one-to-one with your stylist",
-      avatar: "💇",
+      name: "晨光小舖",
+      nameEn: "Morning Light Shop",
+      tagline: "線上預約・即時確認",
+      taglineEn: "Online booking · instant confirmation",
+      avatar: "🛍️",
       themeColor: "#d6336c",
       language: "zh-TW",
       timezone: "Asia/Taipei",
@@ -291,10 +298,10 @@ export const SAMPLE_SHOPS = {
       minNoticeMinutes: 120,
       maxAdvanceDays: 30,
       services: [
-        { id: "cut", name: "剪髮", nameEn: "Haircut", durationMinutes: 60, price: "NT$ 800", aliases: ["剪頭髮", "haircut", "hair cut"] },
-        { id: "color", name: "染髮", nameEn: "Hair colouring", durationMinutes: 120, price: "NT$ 2,400 起", priceEn: "NT$ 2,400+", aliases: ["染頭髮", "hair colour", "hair color", "dye"] },
-        { id: "treatment", name: "護髮", nameEn: "Hair treatment", durationMinutes: 45, price: "NT$ 1,200", aliases: ["hair treatment"] },
-        { id: "perm", name: "燙髮", nameEn: "Perm", durationMinutes: 150, price: "NT$ 3,000 起", priceEn: "NT$ 3,000+", aliases: ["perm"] },
+        { id: "standard", name: "標準服務", nameEn: "Standard service", durationMinutes: 60, price: "NT$ 800", aliases: ["標準方案", "standard"] },
+        { id: "extended", name: "加長服務", nameEn: "Extended service", durationMinutes: 120, price: "NT$ 2,400 起", priceEn: "NT$ 2,400+", aliases: ["加長方案", "extended", "long session"] },
+        { id: "advisory", name: "專屬顧問", nameEn: "Advisory session", durationMinutes: 45, price: "NT$ 1,200", aliases: ["顧問", "advisory", "advisor"] },
+        { id: "premium", name: "尊榮服務", nameEn: "Premium service", durationMinutes: 150, price: "NT$ 3,000 起", priceEn: "NT$ 3,000+", aliases: ["尊榮方案", "premium"] },
       ],
       demoBusy: [
         { dayOffset: 1, from: "14:00", to: "17:00" },
