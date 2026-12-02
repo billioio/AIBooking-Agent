@@ -1,0 +1,29 @@
+# Render blueprint: Render > New > Blueprint > pick this repository > Apply. Render builds the Dockerfile and gives you
+# https://<service-name>.onrender.com. It runs as soon as it is built (demo calendar, the shop in config/shops.deploy.json).
+# Then add your secrets in the service's Environment tab (see DEPLOY.md): APPS_SCRIPT_URL, APPS_SCRIPT_SECRET and, for the AI, LLM_API_KEY.
+services:
+  - type: web
+    name: ai-booking
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: SIGNING_SECRET
+        generateValue: true
+      - key: LLM_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai/
+      - key: LLM_MODEL
+        value: gemini-3.8-flash
+      # One proxy sits in front of the service. Many customers can share the proxy's address, so the per-customer limits are generous.
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: RATE_LIMIT_CHAT_PER_MINUTE
+        value: "60"
+      - key: RATE_LIMIT_CONFIRM_PER_MINUTE
+        value: "20"
+      - key: RATE_LIMIT_SESSIONS_PER_HOUR
+        value: "120"
+      - key: RATE_LIMIT_BOOKINGS_PER_DAY
+        value: "40"

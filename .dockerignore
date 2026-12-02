@@ -1,0 +1,16 @@
+node_modules
+dist
+data
+docs
+.git
+.gitignore
+.dockerignore
+.env
+.env.*
+!.env.example
+secrets
+.tmp
+.tmp-*
+*.log
+*.tgz
+README.md

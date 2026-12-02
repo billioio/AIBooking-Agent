@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+data/
+secrets/
+*.log
+*.tgz
+.tmp/
+.tmp-*/
+# the pitch deck is a private working document, not part of the application
+docs/pitch-deck/

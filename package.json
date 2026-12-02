@@ -1,0 +1,36 @@
+{
+  "name": "ai-booking-chatbot",
+  "version": "2.0.0",
+  "private": true,
+  "description": "AI booking assistant for shops: the shop pastes a link into LINE, the customer chats, availability comes from the shop's Google Calendar, and every booking lands in the calendar and in the customer's inbox (Gmail)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run build --silent && node --disable-warning=ExperimentalWarning --test \"dist/tests/*.test.mjs\"",
+    "start": "npm run build --silent && node --disable-warning=ExperimentalWarning --env-file-if-exists=.env dist/server.mjs",
+    "serve": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env dist/server.mjs",
+    "doctor": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env dist/cli.mjs doctor",
+    "links": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env dist/cli.mjs links",
+    "secret": "node --disable-warning=ExperimentalWarning dist/cli.mjs secret",
+    "integration": "node scripts/integration.mjs",
+    "e2e": "node scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "nodemailer": "^10.6.2",
+    "undici": "^7.30.2"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^26.6.11",
+    "@types/smtp-server": "^3.5.13",
+    "esbuild": "^0.28.2",
+    "mailparser": "^3.15.1",
+    "playwright-core": "^1.65.1",
+    "smtp-server": "^3.21.8",
+    "typescript": "^7.0.2"
+  }
+}

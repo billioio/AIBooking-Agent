@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="{{LANG}}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#101013" media="(prefers-color-scheme: dark)" />
+    <title>{{TITLE}}</title>
+    {{HEAD}}
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/chat.css" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <header class="top">
+        <button id="menu-button" class="icon-button" type="button" aria-controls="drawer" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+        <div class="brand">
+          <span id="logo" class="avatar small" aria-hidden="true">{{AVATAR}}</span>
+          <h1 id="product">{{PRODUCT}}</h1>
+        </div>
+        <span class="top-spacer" aria-hidden="true"></span>
+      </header>
+
+      <div id="demo" class="banner demo" role="note" hidden></div>
+      <div id="banner" class="banner" role="status" hidden></div>
+
+      <form id="gate" class="gate" hidden>
+        <label id="gate-label" for="gate-code"></label>
+        <div class="row">
+          <input id="gate-code" type="password" autocomplete="current-password" required />
+          <button id="gate-submit" class="primary" type="submit"></button>
+        </div>
+        <p id="gate-error" class="error" role="alert" hidden></p>
+      </form>
+
+      <main id="log" class="log" role="log" aria-live="polite">
+        <section id="hero" class="hero" hidden>
+          <div id="hero-avatar" class="avatar large" aria-hidden="true">{{AVATAR}}</div>
+          <h2 id="hero-title"></h2>
+          <p id="hero-intro" class="intro"></p>
+          <div id="starters" class="starters"></div>
+          <p id="hero-tagline" class="tagline" hidden>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.4" fill="none" stroke="currentColor" stroke-width="1.8" /></svg>
+            <span id="hero-tagline-text"></span>
+          </p>
+        </section>
+      </main>
+
+      <div id="chips" class="chips"></div>
+
+      <div class="dock">
+        <form id="composer" class="composer" autocomplete="off">
+          <label id="input-label" class="sr-only" for="input"></label>
+          <textarea id="input" rows="1" maxlength="800" enterkeyhint="send"></textarea>
+          <button id="send" type="submit" disabled>
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg>
+          </button>
+        </form>
+        <p id="disclaimer" class="disclaimer"></p>
+      </div>
+    </div>
+
+    <div id="scrim" class="scrim" hidden></div>
+    <aside id="drawer" class="drawer" aria-hidden="true">
+      <div class="drawer-head">
+        <span id="drawer-avatar" class="avatar small" aria-hidden="true">{{AVATAR}}</span>
+        <div class="drawer-title">
+          <strong id="drawer-shop">{{SHOP}}</strong>
+          <span id="drawer-product">{{PRODUCT}}</span>
+        </div>
+        <button id="drawer-close" class="icon-button" type="button">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <nav class="drawer-list">
+        <button id="drawer-new" type="button" class="drawer-item"></button>
+        <button id="drawer-services" type="button" class="drawer-item"></button>
+        <button id="drawer-info" type="button" class="drawer-item" aria-expanded="false" aria-controls="shop-info"></button>
+        <div id="shop-info" class="drawer-panel" hidden></div>
+        <button id="drawer-lang" type="button" class="drawer-item"></button>
+        <button id="drawer-privacy" type="button" class="drawer-item" aria-expanded="false" aria-controls="privacy-text"></button>
+        <p id="privacy-text" class="drawer-panel" hidden></p>
+      </nav>
+    </aside>
+    <script type="module" src="/chat.js"></script>
+  </body>
+</html>

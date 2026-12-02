@@ -1,0 +1,10 @@
+{
+  "name": "AI 預約助理",
+  "short_name": "預約",
+  "description": "和 AI 助理聊天，依店家行事曆查詢空檔並完成預約。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#d6336c",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
