@@ -1,11 +1,11 @@
 {
   "shops": [
     {
-      "id": "guangying",
-      "name": "光影美髮",
-      "nameEn": "Guangying Hair Salon",
-      "tagline": "剪燙染護・設計師一對一",
-      "taglineEn": "Cuts, perms, colour and care · one-to-one with your stylist",
+      "id": "AAA",
+      "name": "中文店名",
+      "nameEn": "Shop Name",
+      "tagline": "服务・一對一",
+      "taglineEn": "Services · one-to-one ",
       "avatar": "💇",
       "themeColor": "#d6336c",
       "language": "zh-TW",

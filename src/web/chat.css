@@ -709,3 +709,6 @@ a:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+#starters {
+  display: none;
+}
