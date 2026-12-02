@@ -196,7 +196,8 @@ test("script: the protocol version and the action must be right", async () => {
 
 test("script ping: lists the calendars of CALENDAR_IDS with their names and time zones", async () => {
   const answer = ok(await call("ping"));
-  assert.deepEqual(Object.keys(answer).sort(), ["calendars", "ok", "owner", "version"]);
+  assert.deepEqual(Object.keys(answer).sort(), ["calendars", "features", "ok", "owner", "version"]);
+  assert.deepEqual(answer.features, ["ics"], "what this script can do on top of the protocol: the app only asks for what is listed");
   assert.deepEqual(answer.calendars, [
     { id: "primary", name: FAKE_OWNER, timeZone: "Asia/Taipei" },
     { id: SHOP_CALENDAR, name: "Shop bookings", timeZone: "Asia/Taipei" },
@@ -263,7 +264,7 @@ test("script freebusy: only real busy time is listed, in UTC, in order", async (
   ]);
   assert.deepEqual(busyIn(await freebusy({ calendarId: SHOP_CALENDAR })), [{ start: "2026-12-02T12:00:00.000Z", end: "2026-12-02T13:00:00.000Z" }]);
   assert.deepEqual(busyIn(await freebusy({ timeMin: "2026-12-02T02:30:00Z", timeMax: "2026-12-02T10:30:00.000Z" })).length, 2, "events that overlap the window count");
-  assert.deepEqual(Object.keys(await freebusy()).sort(), ["busy", "ok", "owner", "version"]);
+  assert.deepEqual(Object.keys(await freebusy()).sort(), ["busy", "features", "ok", "owner", "version"]);
   assert.deepEqual(busyIn(await freebusy({ timeMin: "2026-12-20T00:00:00Z", timeMax: "2026-12-21T00:00:00Z" })), []);
 });
 
@@ -367,7 +368,7 @@ test("script freebusy: Google's failures are told apart", async () => {
 
 test("script createEvent: writes the event the way Google's API expects and answers with the link", async () => {
   const answer = ok(await call("createEvent", eventParams()));
-  assert.deepEqual(Object.keys(answer).sort(), ["existed", "id", "invited", "link", "ok", "owner", "version"]);
+  assert.deepEqual(Object.keys(answer).sort(), ["existed", "features", "id", "invited", "link", "ok", "owner", "version"]);
   assert.equal(answer.id, "bk7q3m2c9d4e8f1a");
   assert.equal(answer.existed, false);
   assert.equal(answer.invited, false);
@@ -744,7 +745,7 @@ test("script createEvent: a damaged counter starts again from zero, and an old d
 
 test("script sendMail: goes to the owner, from the owner, and says how much quota is left", async () => {
   const answer = ok(await call("sendMail", mailParams({ html: "<p><b>標準服務</b></p>", replyTo: ADA, name: "晨光小舖" })));
-  assert.deepEqual(Object.keys(answer).sort(), ["ok", "owner", "quotaRemaining", "version"]);
+  assert.deepEqual(Object.keys(answer).sort(), ["features", "ok", "owner", "quotaRemaining", "version"]);
   assert.equal(answer.quotaRemaining, 99);
   assert.deepEqual(fake.mails, [{ to: [FAKE_OWNER], subject: "新預約：王小明", body: "標準服務 12/2 10:00", htmlBody: "<p><b>標準服務</b></p>", replyTo: ADA, name: "晨光小舖" }]);
   for (const to of [undefined, null, []]) {
@@ -783,6 +784,51 @@ test("script sendMail: only the owner's address and EXTRA_RECIPIENTS may receive
   // The limit counts the addresses that were asked for, duplicates included.
   refused(await call("sendMail", mailParams({ to: [FAKE_OWNER, ...extra.slice(0, 4), FAKE_OWNER.toUpperCase()] })), "bad_request", /at most 5 recipients/);
   assert.equal(fake.mails.length, 1);
+});
+
+test("script sendMail: the booking can travel as a calendar file, attached as booking.ics, and only a calendar file", async () => {
+  const calendar = (summary = "SUMMARY:標準服務｜王小明", lineBreak = "\r\n"): string => ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", summary, "END:VEVENT", "END:VCALENDAR", ""].join(lineBreak);
+  const file = calendar();
+  ok(await call("sendMail", mailParams({ ics: file })));
+  assert.deepEqual(fake.mails.at(-1)!.attachments, [{ name: "booking.ics", contentType: "text/calendar", content: file }], "attached as it was sent, with the Chinese text intact");
+  assert.deepEqual(fake.calls.filter((c) => c === "Utilities.newBlob"), ["Utilities.newBlob"]);
+
+  for (const ics of [undefined, null, ""]) {
+    fake.mails.length = 0;
+    ok(await call("sendMail", mailParams({ ics })));
+    assert.equal("attachments" in fake.mails[0]!, false, `${JSON.stringify(ics)}: nothing is attached`);
+  }
+
+  // A calendar file written with plain line breaks, and one without the last line break, are calendar files too.
+  fake.mails.length = 0;
+  ok(await call("sendMail", mailParams({ ics: calendar("SUMMARY:x", "\n") })));
+  ok(await call("sendMail", mailParams({ ics: file.trimEnd() })));
+  assert.equal(fake.mails.length, 2);
+
+  // To the character: 20000 characters are fine, one more is not. A refused file sends no e-mail at all.
+  const sized = (length: number): string => calendar(`SUMMARY:${"a".repeat(length - calendar("SUMMARY:").length)}`);
+  assert.equal(sized(20_000).length, 20_000);
+  const sent = fake.mails.length;
+  ok(await call("sendMail", mailParams({ ics: sized(20_000) })));
+  refused(await call("sendMail", mailParams({ ics: sized(20_001) })), "bad_request", /ics may have 20000 characters at most/);
+  for (const ics of [5, {}, ["BEGIN:VCALENDAR"], true]) refused(await call("sendMail", mailParams({ ics })), "bad_request", /ics must be text/);
+  for (const ics of ["hello", "BEGIN:VCALENDAR\r\nEND:VCALENDAR extra", " BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n", "VERSION:2.0\r\nEND:VCALENDAR\r\n", "<html>BEGIN:VCALENDAR\r\nEND:VCALENDAR</html>"]) {
+    refused(await call("sendMail", mailParams({ ics })), "bad_request", /ics must be an iCalendar file/);
+  }
+  assert.equal(fake.mails.length, sent + 1, "only the file of exactly 20000 characters was sent");
+
+  // The file changes nothing about who may receive the notice.
+  refused(await call("sendMail", mailParams({ ics: file, to: [ADA] })), "recipient_not_allowed", /only go to the owner's own address/);
+  assert.equal(fake.mails.length, sent + 1);
+});
+
+test("script sendMail: a calendar file the mail service refuses is told apart like any other mail failure", async () => {
+  const file = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n";
+  fake.failService({ on: "MailApp.sendEmail", plain: "Exception: Limit exceeded: Email Attachments Per Message." });
+  refused(await call("sendMail", mailParams({ ics: file })), "quota");
+  fake.failService({ on: "MailApp.sendEmail", plain: "Exception: the mail service has a problem" });
+  refused(await call("sendMail", mailParams({ ics: file })), "internal", /Google could not send the e-mail/);
+  assert.equal(fake.mails.length, 0);
 });
 
 test("script sendMail: every limit of a message holds, to the character", async () => {
@@ -1803,6 +1849,68 @@ test("mailer: sends the notice through MailApp as the owner and gives a receipt 
   fake.mailQuota = 7;
   await mailer.send(mail());
   assert.equal(fake.mailQuota, 6);
+});
+
+test("mailer: a calendar file (PUBLISH) is attached to the notice, an invitation file (REQUEST) is not, and the file's text stays out of every error", async () => {
+  const { client } = live();
+  const mailer = new ScriptMailer(client);
+  const file = "BEGIN:VCALENDAR\r\nMETHOD:PUBLISH\r\nBEGIN:VEVENT\r\nSUMMARY:標準服務｜王小明\r\nDESCRIPTION:預約編號：BK-1234\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+  await mailer.send(mail({ ics: { method: "PUBLISH", content: file } }));
+  assert.deepEqual(fake.mails.at(-1)!.attachments, [{ name: "booking.ics", contentType: "text/calendar", content: file }]);
+  assert.equal((JSON.parse(fake.requests.filter((r) => r.method === "POST").at(-1)!.body) as Json).ics, file);
+
+  fake.mails.length = 0;
+  await mailer.send(mail({ ics: { method: "REQUEST", content: file } }));
+  await mailer.send(mail({ ics: { method: "CANCEL", content: file } }));
+  assert.deepEqual(fake.mails.map((m) => "attachments" in m), [false, false], "an invitation is for SMTP's calendar part: the script attaches plain calendar files only");
+
+  // A file the script refuses is an error, not a notice that quietly goes without it.
+  await assert.rejects(mailer.send(mail({ ics: { method: "PUBLISH", content: "not a calendar" } })), /answered bad_request: ics must be an iCalendar file/);
+  assert.equal(fake.mails.length, 2);
+
+  // A script that repeats everything it was told.
+  const echo = stubbed(viaEcho(() => scriptSays({ ok: false, error: "bad_request", message: `I got ${JSON.stringify([SECRET, file])}` })));
+  const error = await new ScriptMailer(echo.client).send(mail({ ics: { method: "PUBLISH", content: file } })).then(() => undefined, (caught: unknown) => caught);
+  assert.ok(error instanceof Error);
+  assertClean(error.message);
+});
+
+test("mailer: it can carry a calendar file only once the script has said it can, and an older script is never asked", async () => {
+  let features: unknown = ["ics"];
+  const stub = stubbed(viaEcho(() => scriptSays({ ...GOOD, quotaRemaining: 9, ...(features === undefined ? {} : { features }) })));
+  const mailer = new ScriptMailer(stub.client);
+  assert.equal(mailer.carriesCalendarFile(), false, "nothing is known before the script has answered");
+  await mailer.send(mail());
+  assert.equal(mailer.carriesCalendarFile(), true, "learnt from the answer of the script");
+  assert.equal(stub.client.supports("ics"), true);
+  assert.equal(stub.client.supports("other"), false);
+  features = undefined; // the owner went back to an older Code.gs
+  await mailer.send(mail());
+  assert.equal(mailer.carriesCalendarFile(), false, "an answer without a list means a script that cannot");
+  features = ["ics", 5, null, { ics: true }, "other"]; // only the names count
+  await mailer.send(mail());
+  assert.deepEqual([stub.client.supports("ics"), stub.client.supports("other"), stub.client.supports("5")], [true, true, false]);
+  features = "ics"; // not a list
+  await mailer.send(mail());
+  assert.equal(mailer.carriesCalendarFile(), false);
+  features = ["ics"];
+  await mailer.send(mail());
+  assert.equal(mailer.carriesCalendarFile(), true);
+});
+
+test("mailer: a bad answer, or an answer of another protocol version, teaches nothing about what the script can do", async () => {
+  let answer: unknown = { ...GOOD, quotaRemaining: 1, features: ["ics"] };
+  const stub = stubbed(viaEcho(() => scriptSays(answer)));
+  await stub.client.ping();
+  assert.equal(stub.client.supports("ics"), true);
+  answer = { ok: false, error: "internal", message: "x", features: [] };
+  await stub.client.ping().catch(() => undefined);
+  answer = { ...GOOD, version: 9, features: [] };
+  await stub.client.ping().catch(() => undefined);
+  assert.equal(stub.client.supports("ics"), true, "refused answers are not trusted");
+  answer = { ...GOOD, calendars: [], features: [] };
+  await stub.client.ping();
+  assert.equal(stub.client.supports("ics"), false, "a good answer is");
 });
 
 test("mailer: an address the script does not allow, and a mail it cannot send, give a readable error", async () => {

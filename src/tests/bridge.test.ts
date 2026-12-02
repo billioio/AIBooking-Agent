@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionStart, TurnResult } from "../chat/views";
 import { maskEmail } from "../core/util";
-import { ownerInviteNotes } from "../mail/service";
-import { at, CALENDAR_ID, makeApp, makeShops, TOMORROW, type AppOptions, type TestApp } from "./helpers";
-import { FAKE_OWNER, type FakeEvent } from "./fakeAppsScript";
+import { calendarFileNote, ownerInviteNotes } from "../mail/service";
+import { at, CALENDAR_ID, makeApp, makeShops, olderScript, TOMORROW, type AppOptions, type TestApp } from "./helpers";
+import { FAKE_OWNER, type FakeEvent, type FakeMail } from "./fakeAppsScript";
 
 const withoutNotifyAddress = (shop: Record<string, unknown>): void => {
   delete shop.notifyEmail;
@@ -107,6 +107,96 @@ test("a booking without an e-mail address is made without an invitation, and the
     assert.equal(app.bridge!.mails[0]!.replyTo, undefined);
   }));
 
+// ---------- the owner's notice carries the booking as booking.ics ----------
+
+/** The calendar file the notice carries, with folded lines joined again (a content line of more than 75 octets continues on the next one). */
+function fileOf(mail: FakeMail): string {
+  assert.deepEqual(mail.attachments?.map((a) => [a.name, a.contentType]), [["booking.ics", "text/calendar"]]);
+  return mail.attachments![0]!.content.replace(/\r\n /g, "");
+}
+const utc = (ms: number): string => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, "");
+
+/** A booking for tomorrow at 17:00 through the bridge; the owner's notice is the one e-mail the script sent. */
+async function book(app: TestApp, guest: { name: string; phone: string; email?: string }) {
+  const { sessionId, proposalId } = await card(app);
+  const done = await app.chat.confirm(sessionId, proposalId, guest);
+  assert.ok(done.ok, JSON.stringify(done));
+  const [event, ...others] = app.bridge!.created(CALENDAR_ID);
+  assert.equal(others.length, 0);
+  assert.equal(app.bridge!.mails.length, 1, "one e-mail: the notice and the file are the same message");
+  return { done, event: event!, notice: app.bridge!.mails[0]! };
+}
+
+test("every booking's notice carries the booking as booking.ics: to add to a phone calendar, under the event's own UID, with a reminder", () =>
+  withBridge(async (app) => {
+    const { done, event, notice } = await book(app, ming);
+    const ics = fileOf(notice);
+    for (const part of [
+      "METHOD:PUBLISH",
+      `UID:${event.id}@google.com`,
+      "SEQUENCE:0",
+      `DTSTART:${utc(at(TOMORROW, "17:00"))}`,
+      `DTEND:${utc(at(TOMORROW, "18:00"))}`,
+      "SUMMARY:標準服務｜王小明",
+      "顧客：王小明",
+      "Email: ming@example.com",
+      `預約編號：${done.booking.code}`,
+      "TRIGGER:-PT60M",
+    ]) assert.ok(ics.includes(part), `${part} in ${ics}`);
+    assert.ok(!/ORGANIZER|ATTENDEE/.test(ics), "a plain calendar file: it invites nobody");
+    for (const text of [notice.body, notice.htmlBody ?? ""]) for (const part of ["booking.ics", "加入行事曆", "預約前 60 分鐘"]) assert.ok(text.includes(part), `${part} in the notice`);
+    assert.equal(notice.replyTo, "ming@example.com", "replying to the notice still writes to the customer");
+    // The UID is the one Google itself gave the event, so a calendar that has the event does not get a second one.
+    assert.equal(app.bridge!.script.run(`Calendar.Events.get(${JSON.stringify(CALENDAR_ID)}, ${JSON.stringify(event.id)}).iCalUID`), `${event.id}@google.com`);
+    // Nothing of it reaches the customer or the log.
+    assert.ok(!JSON.stringify(done).includes("booking.ics") && !done.text.includes("booking.ics"));
+    const logs = app.logs.join("\n");
+    assert.ok(!logs.includes("BEGIN:VCALENDAR") && !logs.includes("王小明") && !logs.includes("ming@example.com"), "no personal data in the logs");
+  }));
+
+test("a booking without an e-mail address gets the same file, without a customer address in it", () =>
+  withBridge(async (app) => {
+    const { event, notice } = await book(app, { name: "陳大文", phone: "0922 333 444" });
+    const ics = fileOf(notice);
+    assert.ok(ics.includes(`UID:${event.id}@google.com`) && ics.includes("SUMMARY:標準服務｜陳大文") && ics.includes("電話：+886922333444"), ics);
+    assert.ok(!ics.includes("Email:") && !/@(?!google\.com)/.test(ics), "there is no customer address to show (the UID's @google.com is the only @)");
+    assert.equal(notice.replyTo, undefined);
+  }));
+
+test("the reminder in the file follows REMINDER_MINUTES, and the note follows the shop's language", () =>
+  withBridge(
+    async (app) => {
+      const { event, notice } = await book(app, ming);
+      const ics = fileOf(notice);
+      assert.ok(ics.includes("TRIGGER:-PT15M") && ics.includes("SUMMARY:Standard service – 王小明") && ics.includes(`UID:${event.id}@google.com`), ics);
+      for (const text of [notice.body, notice.htmlBody ?? ""]) assert.ok(/Open the attached booking\.ics/.test(text) && text.includes("a reminder 15 minutes before"), text);
+    },
+    { env: { REMINDER_MINUTES: "15" }, shops: makeShops((shop) => ((shop.language = "en"), withoutNotifyAddress(shop))) },
+  ));
+
+test("no reminder asked for: the file has none, and the notice does not promise one", () =>
+  withBridge(
+    async (app) => {
+      const { notice } = await book(app, ming);
+      assert.ok(!fileOf(notice).includes("VALARM"));
+      for (const text of [notice.body, notice.htmlBody ?? ""]) assert.ok(text.includes("booking.ics") && !text.includes("分鐘的提醒"), text);
+    },
+    { env: { REMINDER_MINUTES: "0" } },
+  ));
+
+test("a script that has not been updated sends the notice without the file, and the notice does not promise one", () =>
+  withBridge(
+    async (app) => {
+      assert.equal(app.mailer.carriesCalendarFile?.(), false, "nothing is known before the script has answered");
+      const { notice } = await book(app, ming);
+      assert.equal(app.mailer.carriesCalendarFile?.(), false, "and the script's answers do not list the ability");
+      assert.equal(notice.attachments, undefined);
+      for (const text of [notice.body, notice.htmlBody ?? ""]) assert.ok(!text.includes("booking.ics"), "no mention of a file that is not there");
+      assert.ok(notice.subject.startsWith("新預約：標準服務｜王小明｜"), "the notice itself is as it always was");
+    },
+    { bridgeSource: olderScript() },
+  ));
+
 // The owner's phone calendar: OWNER_CALENDAR_EMAIL is the Google account whose calendar app is on the owner's phone.
 const PHONE = "phone@gmail.example";
 
@@ -177,13 +267,23 @@ test("what the owner is told about OWNER_CALENDAR_EMAIL: who is invited, and a w
   const main = { id: "shop-a", calendarId: "primary" };
   const other = { id: "shop-b", calendarId: "shop@group.calendar.google.com" };
   assert.deepEqual(ownerInviteNotes([main], [], FAKE_OWNER), [], "nothing set: nothing to say");
-  assert.deepEqual(ownerInviteNotes([main], [PHONE], FAKE_OWNER), [{ warn: false, text: `shop-a: every booking also invites ${PHONE} (OWNER_CALENDAR_EMAIL), whether or not the customer gives an e-mail address` }]);
+  const active = ownerInviteNotes([main], [PHONE], FAKE_OWNER);
+  assert.deepEqual(active.map((note) => note.warn), [false]);
+  for (const part of [`shop-a: every booking also invites ${PHONE} (OWNER_CALENDAR_EMAIL)`, "whether or not the customer gives an e-mail address", "From everyone", "tap Yes"]) assert.ok(active[0]!.text.includes(part), `${part} in ${active[0]!.text}`);
   const same = ownerInviteNotes([main], [FAKE_OWNER.toUpperCase()], FAKE_OWNER);
   assert.deepEqual(same.map((note) => note.warn), [true], "the account that runs the script is never invited to its own calendar");
   assert.ok(same[0]!.text.includes("the account that runs the script") && same[0]!.text.includes(FAKE_OWNER.toUpperCase()), same[0]!.text);
   assert.deepEqual(ownerInviteNotes([other], [FAKE_OWNER], FAKE_OWNER).map((note) => note.warn), [false], "but an event on another calendar is not its own");
   const masked = ownerInviteNotes([main], [PHONE, FAKE_OWNER], FAKE_OWNER, maskEmail);
   assert.deepEqual(masked.map((note) => [note.warn, note.text.includes("p***@gmail.example"), note.text.includes(PHONE)]), [[false, true, false], [true, false, false]], "the log shows masked addresses");
+});
+
+test("what the owner is told about booking.ics: that it is on, or that the script has to be updated first", () => {
+  const on = calendarFileNote(true, 60);
+  assert.deepEqual([on.warn, on.text.includes("booking.ics"), on.text.includes("a reminder 60 minutes before")], [false, true, true], on.text);
+  assert.ok(!calendarFileNote(true, 0).text.includes("reminder"), "no reminder asked for: none is mentioned");
+  const off = calendarFileNote(false, 60);
+  assert.ok(off.warn && off.text.includes("older than this app") && off.text.includes("keep your SECRET") && off.text.includes("New version"), off.text);
 });
 
 test("the account that runs the script is not invited to an event on its own main calendar (Google would not), but is to one on another calendar", async () => {

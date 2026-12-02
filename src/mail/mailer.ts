@@ -16,8 +16,8 @@ export interface OutgoingMail {
   subject: string;
   text: string;
   html: string;
-  /** iCalendar content for the invite; its METHOD must match `method`. */
-  ics?: { method: "REQUEST" | "CANCEL"; content: string };
+  /** iCalendar content for the invite; its METHOD must match `method`. PUBLISH is a plain calendar file for the owner's phone ("add this event"). */
+  ics?: { method: "REQUEST" | "CANCEL" | "PUBLISH"; content: string };
 }
 
 export interface SendReceipt {
@@ -30,6 +30,11 @@ export interface Mailer {
   /** "script": sent by the shop owner's Google Apps Script bridge (their own Gmail), over https. */
   readonly mode: "smtp" | "file" | "script";
   send(mail: OutgoingMail): Promise<SendReceipt>;
+  /**
+   * True when the shop's notice should carry the booking as a calendar file (booking.ics) that this transport can attach: the Apps Script
+   * bridge, once its script has said it can. Left out by the other transports: their notice never carried one.
+   */
+  carriesCalendarFile?(): boolean;
   /** SMTP: connects and logs in. File: checks the folder can be written. Script: asks the bridge. Throws with a readable message when it can't. */
   verify(): Promise<void>;
   close(): void;

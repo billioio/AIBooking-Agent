@@ -1,6 +1,6 @@
 // Shared test scaffolding: a fake Google Calendar, a local SMTP server standing in for Gmail, a scripted AI model, and the whole
 // app on a free port with a fixed clock.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ import type { Mailer } from "../mail/mailer";
 import { InviteService } from "../mail/service";
 import { createApp } from "../server/http";
 import { startFakeGoogle, type FakeGoogle } from "./fakeGoogle";
-import { startFakeAppsScript, type FakeAppsScript } from "./fakeAppsScript";
+import { FAKE_SECRET, SHOP_CALENDAR, startFakeAppsScript, type FakeAppsScript } from "./fakeAppsScript";
 
 export const freePort = (): Promise<number> =>
   new Promise((resolve) => {
@@ -42,6 +42,24 @@ export const CALENDAR_ID = "shop@group.calendar.google.com";
 
 /** The instant a shop-local wall-clock time is. */
 export const at = (date: string, hm: string): number => zonedInstant(TZ, date, parseHm(hm)!)!;
+
+/**
+ * Code.gs as an owner who has not pasted the newest one still runs it: it does not list what it can do, and it ignores an `ics` it was not
+ * built for. The secret and the calendars are set the way the fake sets them for the shipped script.
+ */
+export function olderScript(): string {
+  let source = readFileSync("google-apps-script/Code.gs", "utf8");
+  const swap = (from: string | RegExp, to: string): void => {
+    const next = source.replace(from, () => to);
+    if (next === source) throw new Error(`Code.gs no longer contains ${String(from)}: update olderScript()`);
+    source = next;
+  };
+  swap(/^const SECRET = .*;$/m, `const SECRET = ${JSON.stringify(FAKE_SECRET)};`);
+  swap(/^const CALENDAR_IDS = .*;$/m, `const CALENDAR_IDS = ${JSON.stringify(["primary", SHOP_CALENDAR])};`);
+  swap(", features: FEATURES", "");
+  swap("const ics = readCalendarFile(request.ics);", 'const ics = "";');
+  return source;
+}
 
 /** The sample shop, pointed at the fake Google calendar, with no demo busy blocks (tests add the busy blocks they need). */
 export function makeShops(edit?: (shop: Record<string, unknown>) => void): ShopInfo[] {
@@ -170,12 +188,14 @@ export interface AppOptions {
   /** "google" (default) talks to the fake Google service; "script" to the fake Apps Script web app; "demo" uses the in-memory demo calendar. */
   calendar?: "google" | "script" | "demo";
   shops?: ShopInfo[];
+  /** "script" calendar only: the Code.gs text to run instead of the shipped one (it must already hold the fake's secret and calendars). */
+  bridgeSource?: string;
 }
 
 export async function makeApp(options: AppOptions = {}): Promise<TestApp> {
   const mode = options.calendar ?? "google";
   const google = mode === "google" ? await startFakeGoogle() : undefined;
-  const bridge = mode === "script" ? await startFakeAppsScript() : undefined;
+  const bridge = mode === "script" ? await startFakeAppsScript(options.bridgeSource === undefined ? {} : { source: options.bridgeSource }) : undefined;
   const sink = await startSmtpSink();
   const port = await freePort();
   const outboxDir = mkdtempSync(join(tmpdir(), "booking-outbox-"));

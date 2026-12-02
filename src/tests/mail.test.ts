@@ -74,6 +74,51 @@ test("shop notice: who booked what, in the shop's language, with or without the 
   }
 });
 
+test("shop notice: a calendar file for the owner's phone, under the live event's UID, with a reminder, in the shop's language", async () => {
+  const app = await makeApp({ calendar: "demo" });
+  try {
+    const uid = "bk7q3m2c9d4e8f1a@google.com";
+    const base = { shop: app.shop, service: app.shop.services[0]!, booking: details("BK-FFFFFF", { lang: "en", serviceName: "Standard service", shopName: "Morning Light" }), guest: ming, attachInvite: false };
+    const plain = composeShopNotice(base, { email: "owner@shop.example" }, context(app));
+    assert.equal(plain.ics, undefined, "without a UID the notice carries no file, as before");
+    assert.ok(!plain.text.includes("booking.ics") && !plain.html.includes("booking.ics"), "and promises none");
+
+    const mail = composeShopNotice({ ...base, calendarFileUid: uid }, { email: "owner@shop.example" }, context(app));
+    assert.equal(mail.ics?.method, "PUBLISH", "a plain calendar file: 'add this event', not an invitation to answer");
+    const ics = mail.ics!.content.replace(/\r\n /g, "");
+    for (const part of [`UID:${uid}`, "METHOD:PUBLISH", "SEQUENCE:0", "DTSTART:20261202T070000Z", "DTEND:20261202T080000Z", "SUMMARY:標準服務｜王小明", "顧客：王小明", "BK-FFFFFF", "TRIGGER:-PT60M"]) assert.ok(ics.includes(part), `${part} in ${ics}`);
+    assert.ok(!/ORGANIZER|ATTENDEE/.test(ics), "nobody is invited by it");
+    for (const text of [mail.text, mail.html]) for (const part of ["booking.ics", "加入行事曆", "預約前 60 分鐘"]) assert.ok(text.includes(part), `${part} in the notice`);
+
+    const none = composeShopNotice({ ...base, calendarFileUid: uid }, { email: "owner@shop.example" }, { config: { ...app.config, invites: { ...app.config.invites, reminderMinutes: 0 } }, now: NOW });
+    assert.ok(!/BEGIN:VALARM/.test(none.ics!.content), "no reminder asked for: none in the file");
+    assert.ok(none.text.includes("booking.ics") && !none.text.includes("分鐘的提醒"), "and none promised");
+
+    const english = { ...app.shop, language: "en" as const };
+    const en = composeShopNotice({ ...base, shop: english, calendarFileUid: uid }, { email: "owner@shop.example" }, context(app));
+    assert.ok(en.text.includes("Open the attached booking.ics") && en.text.includes("a reminder 60 minutes before"), en.text);
+    assert.ok(en.ics!.content.includes("SUMMARY:Standard service – 王小明"), "the entry the shop's own calendar shows");
+
+    const invite = composeShopNotice({ ...base, attachInvite: true, calendarFileUid: uid }, { email: "owner@shop.example" }, context(app));
+    assert.equal(invite.ics?.method, "REQUEST", "a calendar that is not live still gets the invite, which puts the booking on it");
+    assert.ok(!invite.ics!.content.includes(uid) && !invite.text.includes("booking.ics"));
+  } finally {
+    await app.close();
+  }
+});
+
+test("sending: the shop's notice carries a calendar file only when the mail transport can attach one", async () => {
+  const app = await makeApp();
+  try {
+    await app.invites.sendConfirmed(inviteInput(app, "BK-GGGGGG"));
+    const shop = app.sink.messages.find((m) => toOf(m) === "owner@shop.example")!;
+    assert.equal(calendarOf(shop), "", "SMTP never attached one: the shop's calendar is written through Google");
+    assert.ok(!shop.text?.includes("booking.ics"));
+  } finally {
+    await app.close();
+  }
+});
+
 test("sending: the customer gets the invite, the shop gets its notice, once", async () => {
   const app = await makeApp();
   try {

@@ -10,7 +10,7 @@ import { createLogger } from "../core/log";
 import { createOutboundFetch, describeProxy } from "../core/net";
 import { loadShops, ShopsError } from "../core/shops";
 import { maskEmail } from "../core/util";
-import { InviteService, ownerInviteNotes } from "../mail/service";
+import { InviteService, calendarFileNote, ownerInviteNotes } from "../mail/service";
 import { createApp } from "./http";
 
 let config: Config;
@@ -55,12 +55,19 @@ server.listen(config.port, config.bind, () => {
   });
   if (!isLoopbackHost(config.bind) && !config.accessCode && !config.hosted) log.warn("listening on the network without ACCESS_CODE: anyone who knows a shop's link can use it (that is what a public booking link is). Put it behind https.");
   for (const problem of calendarProblems(config, shops)) log.warn(problem);
+  let calendarFileTold = false;
   for (const shop of shops) {
     void booking.ping(shop).then((p) => {
       if (!p.ok) return log.warn(`the calendar of "${shop.id}" cannot be read: ${p.detail} (run: npm run doctor)`);
-      // The account that runs the script is known only now that the bridge has answered.
+      // The account that runs the script, and what its script can do, are known only now that the bridge has answered.
       if (calendar.kind === "script") {
         for (const note of ownerInviteNotes([shop], config.invites.ownerEmails, ownerEmail(), maskEmail)) {
+          if (note.warn) log.warn(note.text);
+          else log.info(note.text);
+        }
+        if (!calendarFileTold && mailer.mode === "script") {
+          calendarFileTold = true;
+          const note = calendarFileNote(mailer.carriesCalendarFile?.() === true, config.invites.reminderMinutes);
           if (note.warn) log.warn(note.text);
           else log.info(note.text);
         }

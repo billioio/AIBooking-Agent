@@ -79,6 +79,12 @@ export interface SeedEvent {
   declined?: boolean;
 }
 
+export interface FakeAttachment {
+  name: string;
+  contentType: string;
+  content: string;
+}
+
 export interface FakeMail {
   to: string[];
   subject: string;
@@ -86,6 +92,8 @@ export interface FakeMail {
   htmlBody?: string;
   replyTo?: string;
   name?: string;
+  /** What MailApp was given as `attachments`: files made with Utilities.newBlob. */
+  attachments?: FakeAttachment[];
 }
 
 /** Every HTTP request the fake received, in arrival order. `status` is 0 while unanswered (or forever for a hung or dropped one). */
@@ -269,7 +277,10 @@ const INSERT_ARGS = new Set(["conferenceDataVersion", "maxAttendees", "sendNotif
 const GET_ARGS = new Set(["alwaysIncludeEmail", "maxAttendees", "timeZone"]);
 const LIST_ARGS = new Set(["alwaysIncludeEmail", "eventTypes", "iCalUID", "maxAttendees", "maxResults", "orderBy", "pageToken", "privateExtendedProperty", "q", "sharedExtendedProperty", "showDeleted", "showHiddenInvitations", "singleEvents", "syncToken", "timeMax", "timeMin", "timeZone", "updatedMin"]);
 const FREEBUSY_FIELDS = new Set(["timeMin", "timeMax", "timeZone", "groupExpansionMax", "calendarExpansionMax", "items"]);
-const MAIL_FIELDS = new Set(["to", "subject", "body", "htmlBody", "replyTo", "name"]);
+const MAIL_FIELDS = new Set(["to", "subject", "body", "htmlBody", "replyTo", "name", "attachments"]);
+// Apps Script's own limits for one e-mail's attachments (https://developers.google.com/apps-script/guides/services/quotas).
+const MAX_ATTACHMENTS = 250;
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const MIME_NAMES = ["JSON", "TEXT", "CSV", "ICAL", "JAVASCRIPT", "ATOM", "RSS", "VCARD", "XML"];
 
 // What the V8 runtime of Apps Script lacks, although this Node has it: the language stops at ES2019, and the Date is the fake clock.
@@ -592,6 +603,8 @@ export async function startFakeAppsScript(options: FakeAppsScriptOptions = {}): 
     const record = (name: string): void => {
       calls.push(name);
     };
+    // The files Utilities.newBlob made: MailApp only accepts those, as Apps Script only accepts a Blob.
+    const blobs = new WeakMap<object, FakeAttachment>();
 
     const events = {
       insert: (...args: unknown[]): unknown => {
@@ -698,7 +711,22 @@ export async function startFakeAppsScript(options: FakeAppsScriptOptions = {}): 
       sendEmail: (...args: unknown[]): void => {
         record("MailApp.sendEmail");
         arity("MailApp.sendEmail", args, 1, 1);
-        const message = plain("MailApp.sendEmail", args, args[0], "message");
+        // Files are not JSON, so they are looked at on their own; the rest of the message is a plain object as before.
+        let given: unknown = args[0];
+        const files: FakeAttachment[] = [];
+        if (isRecord(given) && "attachments" in given) {
+          const { attachments, ...others } = given;
+          if (!Array.isArray(attachments)) throw realm.error("Error", "Invalid argument: attachments");
+          if (attachments.length > MAX_ATTACHMENTS) throw realm.error("Error", "Limit exceeded: Email Attachments Per Message.");
+          for (const item of attachments as unknown[]) {
+            const file = typeof item === "object" && item !== null ? blobs.get(item) : undefined;
+            if (!file) throw realm.error("Error", "Invalid argument: attachments");
+            files.push(file);
+          }
+          if (files.reduce((total, file) => total + Buffer.byteLength(file.content), 0) > MAX_ATTACHMENT_BYTES) throw realm.error("Error", "Limit exceeded: Email Total Attachments Size.");
+          given = others;
+        }
+        const message = plain("MailApp.sendEmail", args, given, "message");
         if (!isRecord(message)) return reject("MailApp.sendEmail", args);
         planned("MailApp.sendEmail", "MailApp.sendEmail", false);
         for (const [key, value] of Object.entries(message)) {
@@ -716,7 +744,7 @@ export async function startFakeAppsScript(options: FakeAppsScriptOptions = {}): 
         if (body.length + (htmlBody?.length ?? 0) > 200_000) throw realm.error("Error", "Limit exceeded: Email Body Size.");
         if (recipients.length > fake.mailQuota) throw realm.error("Error", "Service invoked too many times for one day: email.");
         fake.mailQuota -= recipients.length;
-        mails.push({ to: recipients, subject, body, ...(htmlBody !== undefined ? { htmlBody } : {}), ...(replyTo !== undefined ? { replyTo } : {}), ...(name !== undefined ? { name } : {}) });
+        mails.push({ to: recipients, subject, body, ...(htmlBody !== undefined ? { htmlBody } : {}), ...(replyTo !== undefined ? { replyTo } : {}), ...(name !== undefined ? { name } : {}), ...(files.length > 0 ? { attachments: files } : {}) });
       },
       getRemainingDailyQuota: (...args: unknown[]): unknown => {
         record("MailApp.getRemainingDailyQuota");
@@ -835,6 +863,17 @@ export async function startFakeAppsScript(options: FakeAppsScriptOptions = {}): 
         if (typeof args[0] !== "number") reject("Utilities.sleep", args);
       },
       getUuid: (): string => randomUUID(),
+      // A file for MailApp. Apps Script also takes bytes; Code.gs only has text to attach.
+      newBlob: (...args: unknown[]): unknown => {
+        record("Utilities.newBlob");
+        arity("Utilities.newBlob", args, 1, 3);
+        const content = text("Utilities.newBlob", args, 0);
+        const contentType = args.length > 1 ? text("Utilities.newBlob", args, 1) : "application/octet-stream";
+        const name = args.length > 2 ? text("Utilities.newBlob", args, 2) : "";
+        const blob = strict("Blob", { getName: (): string => name, getContentType: (): string => contentType, getDataAsString: (): string => content }, realm);
+        blobs.set(blob, { name, contentType, content });
+        return blob;
+      },
     };
 
     return {

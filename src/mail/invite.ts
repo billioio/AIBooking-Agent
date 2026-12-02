@@ -1,6 +1,6 @@
 // Builds the e-mails of a booking: the customer's calendar invite (text, HTML and the iCalendar attachment) and the shop's notice.
 import { buildIcs } from "../calendar/ics";
-import { endTime, googleCalendarUrl, icsEventFor, mapUrl } from "../calendar/event";
+import { endTime, googleCalendarUrl, icsEventFor, mapUrl, shopIcsEvent } from "../calendar/event";
 import type { Config } from "../core/config";
 import { serviceName, shopName } from "../core/shops";
 import { formatClock, formatDate, zoneAbbreviation } from "../core/time";
@@ -119,6 +119,12 @@ export interface ShopNoticeInput {
   guest: Guest;
   /** True when the shop's calendar is NOT written through the Google API: the notice then carries the invite, which puts the booking on the shop's calendar. */
   attachInvite: boolean;
+  /**
+   * The booking is already on the shop's live calendar under this iCalUID and the mail transport can attach a file: the notice then also
+   * carries the booking as booking.ics, a plain calendar file the owner can add to a phone calendar that does not show the shop's
+   * calendar. The shop's own UID keeps a calendar that already has the event from getting a second one. Ignored with `attachInvite`.
+   */
+  calendarFileUid?: string;
 }
 
 /** What the shop receives: who booked what, in the shop's own language. */
@@ -132,6 +138,8 @@ export function composeShopNotice(input: ShopNoticeInput, to: Recipient, ctx: Co
   const { fromEmail } = ctx.config.mail;
   const when = `${formatDate(booking.date, lang)} ${formatClock(booking.time, lang)}`;
   const range = `${formatDate(booking.date, lang, false)} ${formatClock(booking.time, lang)}–${formatClock(endTime(booking), lang)}`;
+  const fileUid = input.attachInvite ? undefined : input.calendarFileUid;
+  const reminder = ctx.config.invites.reminderMinutes;
 
   const rows: Array<[string, string]> = zh
     ? [
@@ -161,7 +169,13 @@ export function composeShopNotice(input: ShopNoticeInput, to: Recipient, ctx: Co
         : "The AI booking assistant took a new booking. It is already in the shop's Google Calendar.",
     rows,
     buttons: [],
-    notes: [],
+    notes: fileUid
+      ? [
+          zh
+            ? `手機行事曆沒有這筆預約？請開啟附件 booking.ics，再選「加入行事曆」${reminder > 0 ? `（檔案內含預約前 ${reminder} 分鐘的提醒）` : ""}。已經在手機行事曆裡的預約，不必理會附件。`
+            : `Not in your phone's calendar? Open the attached booking.ics and choose “Add to calendar”${reminder > 0 ? ` (the file includes a reminder ${reminder} minutes before)` : ""}. A booking that is already in your phone's calendar needs no action.`,
+        ]
+      : [],
     preheader: `${booking.serviceName}｜${guest.name}｜${when}`,
     subject: zh ? `新預約：${oneLine(booking.serviceName)}｜${oneLine(guest.name)}｜${when}` : `New booking: ${oneLine(booking.serviceName)} · ${oneLine(guest.name)} · ${when}`,
   };
@@ -175,6 +189,8 @@ export function composeShopNotice(input: ShopNoticeInput, to: Recipient, ctx: Co
       ),
     );
     mail.ics = { method: "REQUEST", content: ics };
+  } else if (fileUid) {
+    mail.ics = { method: "PUBLISH", content: buildIcs(shopIcsEvent(shop, service, booking, guest, { uid: fileUid, now: ctx.now, reminderMinutes: reminder })) };
   }
   return mail;
 }

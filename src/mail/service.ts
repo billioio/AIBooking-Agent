@@ -1,10 +1,11 @@
 // Sends each booking's e-mails exactly once: the customer's calendar invite and the shop's notice. The ledger decides who may send,
 // so a double click, a retry and a slow first attempt can all ask for the same e-mail: only one of them actually sends it.
+import { googleEventUid } from "../calendar/event";
 import { isEmail, type Config } from "../core/config";
 import type { InviteKind, Ledger } from "../core/ledger";
 import type { Logger } from "../core/log";
 import type { BookingDetails, Guest, ServiceInfo, ShopInfo } from "../core/types";
-import { maskEmail } from "../core/util";
+import { calendarEventId, maskEmail } from "../core/util";
 import { composeCustomerInvite, composeShopNotice } from "./invite";
 import { explainMailError, type Mailer } from "./mailer";
 
@@ -63,7 +64,7 @@ export function ownerInviteNotes(shops: Array<Pick<ShopInfo, "id" | "calendarId"
   const notes: Array<{ warn: boolean; text: string }> = [];
   for (const shop of shops) {
     const invited = ownerInvitees(shop, ownerEmails, scriptOwner);
-    if (invited.length > 0) notes.push({ warn: false, text: `${shop.id}: every booking also invites ${invited.map(show).join(", ")} (OWNER_CALENDAR_EMAIL), whether or not the customer gives an e-mail address` });
+    if (invited.length > 0) notes.push({ warn: false, text: `${shop.id}: every booking also invites ${invited.map(show).join(", ")} (OWNER_CALENDAR_EMAIL), whether or not the customer gives an e-mail address. The event lands on that calendar at once only if the account's "Add invitations to my calendar" setting is "From everyone"; otherwise tap Yes in Google's invitation (DEPLOY.md, part 1)` });
     const left = ownerEmails.filter((email) => !invited.includes(email));
     if (left.length > 0) {
       notes.push({
@@ -73,6 +74,17 @@ export function ownerInviteNotes(shops: Array<Pick<ShopInfo, "id" | "calendarId"
     }
   }
   return notes;
+}
+
+/** What `doctor` and the start-up log tell the owner about booking.ics in the notice: that it is on, or that Code.gs has to be updated first. */
+export function calendarFileNote(carries: boolean, reminderMinutes: number): { warn: boolean; text: string } {
+  if (carries) {
+    return { warn: false, text: `every notice carries its booking as booking.ics: tap it on your phone to add the booking to the phone's calendar${reminderMinutes > 0 ? `, with a reminder ${reminderMinutes} minutes before (REMINDER_MINUTES)` : ""}` };
+  }
+  return {
+    warn: true,
+    text: "your Apps Script is older than this app, so the notice cannot carry booking.ics yet. Paste the newest google-apps-script/Code.gs into your script (keep your SECRET and CALENDAR_IDS lines) and deploy a New version (DEPLOY.md, part 1: Updating the script)",
+  };
 }
 
 export class InviteService {
@@ -159,9 +171,15 @@ export class InviteService {
     }
     try {
       let file: string | undefined;
+      // The shop's calendar already holds the booking. Where the transport can attach a file, the owner also gets the booking as booking.ics
+      // (under Google's UID for that event) to add to a phone calendar that does not show the shop's calendar.
+      const calendarFileUid = kind === "shop" && this.deps.calendarIsLive && mailer.carriesCalendarFile?.() ? googleEventUid(calendarEventId(input.shop.id, booking.code)) : undefined;
       for (const recipient of recipients) {
         const context = { config, now: this.now() };
-        const mail = kind === "customer" ? composeCustomerInvite(booking, recipient, context) : composeShopNotice({ shop: input.shop, service: input.service, booking, guest: input.guest, attachInvite: !this.deps.calendarIsLive }, recipient, context);
+        const mail =
+          kind === "customer"
+            ? composeCustomerInvite(booking, recipient, context)
+            : composeShopNotice({ shop: input.shop, service: input.service, booking, guest: input.guest, attachInvite: !this.deps.calendarIsLive, ...(calendarFileUid ? { calendarFileUid } : {}) }, recipient, context);
         const receipt = await mailer.send(mail);
         file ??= receipt.file;
       }
