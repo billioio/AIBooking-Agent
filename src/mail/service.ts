@@ -48,6 +48,33 @@ export interface InviteDeps {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * The owner's own calendar addresses (OWNER_CALENDAR_EMAIL) that Google Calendar can invite to this shop's events. The organiser is left
+ * out: Google never invites it to its own event, and the booking is in its calendar already. That is the account that runs the script
+ * when the shop uses its main calendar ("primary"), or else the calendar itself.
+ */
+export function ownerInvitees(shop: Pick<ShopInfo, "calendarId">, ownerEmails: readonly string[], scriptOwner: string | undefined): string[] {
+  const organiser = (shop.calendarId === "primary" ? scriptOwner : shop.calendarId)?.trim().toLowerCase();
+  return ownerEmails.filter((email) => email.toLowerCase() !== organiser);
+}
+
+/** What `doctor` and the start-up log tell the owner about OWNER_CALENDAR_EMAIL, so that a setting that does nothing is not silent. */
+export function ownerInviteNotes(shops: Array<Pick<ShopInfo, "id" | "calendarId">>, ownerEmails: readonly string[], scriptOwner: string | undefined, show: (email: string) => string = (email) => email): Array<{ warn: boolean; text: string }> {
+  const notes: Array<{ warn: boolean; text: string }> = [];
+  for (const shop of shops) {
+    const invited = ownerInvitees(shop, ownerEmails, scriptOwner);
+    if (invited.length > 0) notes.push({ warn: false, text: `${shop.id}: every booking also invites ${invited.map(show).join(", ")} (OWNER_CALENDAR_EMAIL), whether or not the customer gives an e-mail address` });
+    const left = ownerEmails.filter((email) => !invited.includes(email));
+    if (left.length > 0) {
+      notes.push({
+        warn: true,
+        text: `${shop.id}: OWNER_CALENDAR_EMAIL lists ${left.map(show).join(", ")}, the account that runs the script. Google never invites the owner of a calendar to its own event, and the booking is in that calendar already, so it is left out. Use the account of your phone's Calendar app if that is another one`,
+      });
+    }
+  }
+  return notes;
+}
+
 export class InviteService {
   constructor(private readonly deps: InviteDeps) {}
 
@@ -80,6 +107,14 @@ export class InviteService {
       this.deps.log.error("sending the shop's notice failed unexpectedly", { code: input.booking.code, error });
     }
     return customer;
+  }
+
+  /**
+   * Who the calendar invites to every booking next to the customer: OWNER_CALENDAR_EMAIL, the account of the owner's phone calendar, so
+   * the booking reaches the owner's phone whether or not the customer gave an e-mail address (see ownerInvitees).
+   */
+  ownerGuests(shop: ShopInfo): Array<{ email: string }> {
+    return ownerInvitees(shop, this.deps.config.invites.ownerEmails, this.deps.ownerEmail?.()).map((email) => ({ email }));
   }
 
   private recipientsFor(kind: InviteKind, input: InviteInput): Array<{ email: string; name?: string }> {

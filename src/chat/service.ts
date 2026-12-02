@@ -416,7 +416,7 @@ export class ChatService {
         if (guest.email && this.emailLimiter.check(guest.email.toLowerCase()) > 0) return { ok: false, code: "too_many_bookings", message: M.tooManyBookings, field: "email", next: "fix" };
       }
 
-      const result = await this.deps.booking.book({ shop, service, date: proposal.date, time: proposal.time, guest, proposalId: proposal.id, lang });
+      const result = await this.deps.booking.book({ shop, service, date: proposal.date, time: proposal.time, guest, proposalId: proposal.id, lang, ownerGuests: this.deps.invites.ownerGuests(shop) });
       if (!result.ok) {
         this.deps.log.warn("booking not made", { shop: shop.id, code: result.code, definite: result.definite });
         if (!result.definite) {

@@ -219,23 +219,27 @@ try {
     await otherPage.locator(".card.proposal").waitFor();
   });
 
-  await step("the conversation survives a reload and the customer's details are offered again", async () => {
+  await step("the conversation survives a reload, and nothing about the customer is kept on the device: the card asks for the details again", async () => {
+    // a device that ran an earlier version still holds the remembered details: they must go
+    await page.evaluate(() => localStorage.setItem("tb.profile", JSON.stringify({ name: "王小明", phone: "0912 345 678", email: "ming@example.com" })));
     await page.reload();
     await page.locator(".card.booking").waitFor();
     assert((await page.locator(".card.booking .badge").textContent()).includes(code), "booking card restored");
+    assert((await page.evaluate(() => localStorage.getItem("tb.profile"))) === null, "the old remembered details are removed");
     await say("明天下午六點標準服務");
     const card = page.locator(".card.proposal");
     await card.waitFor();
-    assert((await card.locator("input[name=name]").inputValue()) === "王小明", "name remembered");
-    assert((await card.locator("input[name=phone]").inputValue()) === "0912 345 678", "phone remembered");
-    assert((await card.locator("input[name=email]").inputValue()) === "ming@example.com", "e-mail remembered");
+    for (const name of ["name", "phone", "email"]) assert((await card.locator(`input[name=${name}]`).inputValue()) === "", `${name} is empty`);
+    assert((await card.locator("input[type=checkbox]").count()) === 0, "there is no remember box");
+    const kept = await page.evaluate(() => Object.values(localStorage).join("\n"));
+    for (const detail of ["王小明", "0912", "912345678", "ming@example.com"]) assert(!kept.includes(detail), `the device keeps ${detail}`);
     await card.getByRole("button", { name: "先不要" }).click();
     await waitReply(/我還沒有為您預約/);
     assert((await page.locator(".card.proposal").count()) === 0, "the card is gone");
     assert((await chipTexts()).join() === "其他時間,換一天,重新開始", "follow-up chips");
   });
 
-  await step("the menu switches the page to English, and a new chat greets the returning customer by name in English", async () => {
+  await step("the menu switches the page to English, and a new chat greets in English, without a name", async () => {
     await page.locator("#menu-button").click();
     await page.locator("#drawer-lang").click();
     assert((await page.locator("#drawer-new").textContent()) === "New chat" && (await page.locator("#drawer-shop").textContent()) === "Morning Light Shop", "menu");
@@ -244,7 +248,7 @@ try {
     await page.locator("#drawer-new").click();
     await page.locator(".starter").first().waitFor();
     await drawerClosed();
-    assert((await page.locator("#hero-title").textContent()) === "Hi 王小明! What would you like to book?", await page.locator("#hero-title").textContent());
+    assert((await page.locator("#hero-title").textContent()) === "Hi! What would you like to book?", await page.locator("#hero-title").textContent());
     assert((await page.locator(".starter strong").allTextContents()).join() === "Check availability,Earliest time,Weekend afternoon,Services & prices", "English cards");
     assert((await page.locator("#hero-tagline-text").textContent()).startsWith("Online booking"), "English tagline");
     await shot("08-english");
@@ -252,8 +256,8 @@ try {
     await page.locator("#drawer-lang").click();
     await page.locator("#drawer-close").click();
     await drawerClosed();
-    assert((await page.locator("#hero-title").textContent()) === "嗨，王小明！想預約什麼？", "back in Chinese, greeted by the name remembered from the booking");
-    await shot("09-returning");
+    assert((await page.locator("#hero-title").textContent()) === "嗨！想預約什麼？", "back in Chinese, the greeting has no name");
+    await shot("09-new-chat");
   });
 
   await step("the cards answer the soonest time and the weekend question, whatever day it is", async () => {

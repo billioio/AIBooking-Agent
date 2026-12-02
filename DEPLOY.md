@@ -98,7 +98,8 @@ Open a terminal in the project folder. Every step says what you should see; if y
 | --- | --- |
 | **Your Google Calendar** | The event `一對一服務｜王小明` appears, with the customer's phone, e-mail and the booking code in its notes. Nothing to accept. |
 | **Your Gmail** | A notice `新預約：一對一服務｜王小明｜12/5（週六） 14:00`. **Reply** goes straight to the customer. |
-| **The customer** | Google Calendar's own invitation e-mail from you (Yes / No), plus *Add to Google Calendar* and *.ics* buttons in the chat. |
+| **The customer** | Google Calendar's own invitation e-mail from you (Yes / No), plus *Add to Google Calendar* and *.ics* buttons in the chat. A customer who leaves the e-mail blank gets the buttons only, and the chat says so. |
+| **Your phone's Calendar app** | Shows the event by itself when it is signed in to the same Google account as the script. With another account, set `OWNER_CALENDAR_EMAIL` (below): Google then invites that account to every booking. |
 
 Three one-time settings make sure you notice it:
 
@@ -108,8 +109,15 @@ Three one-time settings make sure you notice it:
 3. **Calendar reminders**: in Google Calendar *Settings → your calendar → Event notifications*, add a notification (for example 30 minutes before).
    On an iPhone use the Google Calendar app, or add your Google account under *Settings → Calendar → Accounts*.
 
+**Is the booking on your phone?** Every booking is written into the calendar of the Google account that runs the script, with or without a customer e-mail, so the Calendar app of a phone signed in to **that account** shows it by itself.
+If your phone uses **another** Google account, add the variable `OWNER_CALENDAR_EMAIL` with that Gmail address (Part 3, step 3; on your computer a line in `.env`; up to two addresses, comma separated).
+Google Calendar then sends **that address** its own invitation for **every** booking, also when the customer leaves the e-mail blank: tap **Yes** on the phone and the booking is in its calendar. A customer who gives an e-mail is invited as before, and never sees your address.
+Do not put the account that runs the script there while `calendarId` is `primary`: Google never invites the owner of a calendar to its own event, and the booking is in that calendar already. `npm run doctor` and Render's *Logs* tell you when that happens.
+To see who is invited, run `npm run doctor`; `npm run doctor -- --send-test <that Gmail>` sends a test invitation to it.
+
 Limits you should know (Google's own, for a free Gmail account): 100 e-mail recipients per day for scripts (the app e-mails only you, once per booking) and 5,000 new events per day.
 The script adds its own safety limits (60 invitations and 200 bookings per day: `MAX_INVITES_PER_DAY` and `MAX_EVENTS_PER_DAY` at the top of `Code.gs`), so a leaked secret cannot flood your calendar.
+Every invited guest counts as one invitation: a booking uses two when the customer gave an e-mail and `OWNER_CALENDAR_EMAIL` is set, so 60 invitations cover about 30 such bookings a day.
 
 ---
 
@@ -170,6 +178,7 @@ Render builds the `Dockerfile` (3 to 6 minutes). When it says *Live*, the addres
 | `APPS_SCRIPT_URL` | the Web app URL from Part 1 |
 | `APPS_SCRIPT_SECRET` | the same secret that is in `Code.gs` |
 | `LLM_API_KEY` | the AI Studio key (optional) |
+| `OWNER_CALENDAR_EMAIL` | optional: the Gmail of the Calendar app on your phone, if it is not the account that runs the script (Part 1, *Is the booking on your phone?*) |
 
 **Save, rebuild and deploy**. After about 2 minutes the pink *demo* notice on the page is gone: it is talking to your real calendar.
 
@@ -240,6 +249,7 @@ The `Dockerfile` runs on any of them; the app finds its own address on Render, R
 | The chat says it cannot read the shop's calendar | the script is not deployed as *Anyone*, or you changed it without a **New version**; run `npm run doctor` (table in Part 1: it lists the messages and their causes) |
 | `the secret does not match` | the secret in `Code.gs` and in Render differ (look for spaces); deploy a new version after editing |
 | No invitation reached the customer | check the spam folder; Google sends it from your address. Test with `npm run doctor -- --send-test you@gmail.com` |
+| A booking is not on my phone | the phone's Calendar app uses another Google account than the script: add `OWNER_CALENDAR_EMAIL` (Part 1, *Is the booking on your phone?*). With the same account, open the app's settings and make sure that account's calendar is switched on |
 | The first tap after a quiet time takes a minute | Render's free plan waking up (see above) |
 | `421` or *Misdirected Request* | the address you opened is not the service's own address; set `PUBLIC_BASE_URL` / `ALLOWED_HOSTS` |
 | The AI does not answer, the chat is "guided" | no `LLM_API_KEY`, the free limit was reached, or the model name is wrong; `npm run doctor` shows which |

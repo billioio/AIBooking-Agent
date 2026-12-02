@@ -4,12 +4,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionStart, TurnResult } from "../chat/views";
+import { maskEmail } from "../core/util";
+import { ownerInviteNotes } from "../mail/service";
 import { at, CALENDAR_ID, makeApp, makeShops, TOMORROW, type AppOptions, type TestApp } from "./helpers";
-import { FAKE_OWNER } from "./fakeAppsScript";
+import { FAKE_OWNER, type FakeEvent } from "./fakeAppsScript";
 
 const withoutNotifyAddress = (shop: Record<string, unknown>): void => {
   delete shop.notifyEmail;
 };
+
+/** The people Google invited to the event: everybody but its organiser. */
+const guestsOf = (event: FakeEvent): string[] => event.attendees.filter((a) => !a.self && !a.organizer).map((a) => a.email);
 
 async function withBridge(fn: (app: TestApp) => Promise<void>, options: AppOptions = {}): Promise<void> {
   const app = await makeApp({ calendar: "script", smtp: false, shops: makeShops(withoutNotifyAddress), ...options });
@@ -101,6 +106,111 @@ test("a booking without an e-mail address is made without an invitation, and the
     assert.equal(app.bridge!.mails.length, 1);
     assert.equal(app.bridge!.mails[0]!.replyTo, undefined);
   }));
+
+// The owner's phone calendar: OWNER_CALENDAR_EMAIL is the Google account whose calendar app is on the owner's phone.
+const PHONE = "phone@gmail.example";
+
+test("a booking without an e-mail address invites the owner's own calendar account instead, and the customer is told nothing about it", () =>
+  withBridge(
+    async (app) => {
+      const { sessionId, proposalId } = await card(app);
+      const done = await app.chat.confirm(sessionId, proposalId, { name: "陳大文", phone: "0922 333 444" });
+      assert.ok(done.ok, JSON.stringify(done));
+      const [event] = app.bridge!.created(CALENDAR_ID);
+      assert.deepEqual(guestsOf(event!), [PHONE]);
+      assert.equal(event!.sendUpdates, "all", "Google Calendar e-mails the invitation");
+      assert.deepEqual([done.invite.state, done.invite.reason, done.invite.recipients], ["skipped", "no_email", []], "the customer's side is as without the setting");
+      assert.ok(!JSON.stringify(done).includes(PHONE), "the owner's address is not shown to the customer");
+      assert.equal(app.bridge!.mails.length, 1, "the owner's notice is sent as always");
+    },
+    { env: { OWNER_CALENDAR_EMAIL: PHONE } },
+  ));
+
+test("the owner's invitation is not the customer's: with only the owner as guest, the customer does not count as invited", () =>
+  withBridge(async (app) => {
+    const service = app.shop.services.find((s) => s.id === "standard")!;
+    const made = await app.booking.book({ shop: app.shop, service, date: TOMORROW, time: "17:00", guest: { name: "陳大文", phone: "+886922333444" }, proposalId: "prp_owner_only", lang: "zh-TW", ownerGuests: [{ email: PHONE }] });
+    assert.ok(made.ok, JSON.stringify(made));
+    assert.equal(made.invited, false);
+    assert.deepEqual(guestsOf(app.bridge!.created(CALENDAR_ID)[0]!), [PHONE]);
+  }));
+
+test("a customer who gives an e-mail address is invited too, next to the owner's account, and never sees the owner's address", () =>
+  withBridge(
+    async (app) => {
+      const { sessionId, proposalId } = await card(app);
+      const done = await app.chat.confirm(sessionId, proposalId, ming);
+      assert.ok(done.ok, JSON.stringify(done));
+      const [event] = app.bridge!.created(CALENDAR_ID);
+      assert.deepEqual(guestsOf(event!), ["ming@example.com", PHONE]);
+      assert.equal(event!.guestsCanSeeOtherGuests, false, "the guests cannot see each other");
+      assert.deepEqual([done.invite.state, done.invite.mode, done.invite.recipients], ["sent", "calendar", ["m***@example.com"]]);
+      assert.ok(!JSON.stringify(done).includes(PHONE), "the owner's address is not shown to the customer");
+    },
+    { env: { OWNER_CALENDAR_EMAIL: PHONE } },
+  ));
+
+test("an address the customer types that is also the owner's is invited once, in whatever case it is written", () =>
+  withBridge(
+    async (app) => {
+      const { sessionId, proposalId } = await card(app);
+      const done = await app.chat.confirm(sessionId, proposalId, { ...ming, email: "Phone@Gmail.example" });
+      assert.ok(done.ok, JSON.stringify(done));
+      assert.deepEqual(guestsOf(app.bridge!.created(CALENDAR_ID)[0]!), ["Phone@Gmail.example"]);
+      assert.deepEqual([done.invite.state, done.invite.mode], ["sent", "calendar"], "and it is the customer's invitation");
+    },
+    { env: { OWNER_CALENDAR_EMAIL: PHONE } },
+  ));
+
+test("the customer and two of the owner's accounts are the three guests the script allows", () =>
+  withBridge(
+    async (app) => {
+      const { sessionId, proposalId } = await card(app);
+      const done = await app.chat.confirm(sessionId, proposalId, ming);
+      assert.ok(done.ok, JSON.stringify(done));
+      assert.deepEqual(guestsOf(app.bridge!.created(CALENDAR_ID)[0]!), ["ming@example.com", PHONE, "tablet@gmail.example"]);
+    },
+    { env: { OWNER_CALENDAR_EMAIL: `${PHONE}, tablet@gmail.example` } },
+  ));
+
+test("what the owner is told about OWNER_CALENDAR_EMAIL: who is invited, and a warning when the address does nothing", () => {
+  const main = { id: "shop-a", calendarId: "primary" };
+  const other = { id: "shop-b", calendarId: "shop@group.calendar.google.com" };
+  assert.deepEqual(ownerInviteNotes([main], [], FAKE_OWNER), [], "nothing set: nothing to say");
+  assert.deepEqual(ownerInviteNotes([main], [PHONE], FAKE_OWNER), [{ warn: false, text: `shop-a: every booking also invites ${PHONE} (OWNER_CALENDAR_EMAIL), whether or not the customer gives an e-mail address` }]);
+  const same = ownerInviteNotes([main], [FAKE_OWNER.toUpperCase()], FAKE_OWNER);
+  assert.deepEqual(same.map((note) => note.warn), [true], "the account that runs the script is never invited to its own calendar");
+  assert.ok(same[0]!.text.includes("the account that runs the script") && same[0]!.text.includes(FAKE_OWNER.toUpperCase()), same[0]!.text);
+  assert.deepEqual(ownerInviteNotes([other], [FAKE_OWNER], FAKE_OWNER).map((note) => note.warn), [false], "but an event on another calendar is not its own");
+  const masked = ownerInviteNotes([main], [PHONE, FAKE_OWNER], FAKE_OWNER, maskEmail);
+  assert.deepEqual(masked.map((note) => [note.warn, note.text.includes("p***@gmail.example"), note.text.includes(PHONE)]), [[false, true, false], [true, false, false]], "the log shows masked addresses");
+});
+
+test("the account that runs the script is not invited to an event on its own main calendar (Google would not), but is to one on another calendar", async () => {
+  const noEmail = { name: "陳大文", phone: "0922 333 444" };
+  const onMainCalendar = (shop: Record<string, unknown>): void => {
+    withoutNotifyAddress(shop);
+    shop.calendarId = "primary";
+  };
+  await withBridge(
+    async (app) => {
+      const { sessionId, proposalId } = await card(app);
+      assert.ok((await app.chat.confirm(sessionId, proposalId, noEmail)).ok);
+      const [event] = app.bridge!.created("primary");
+      assert.deepEqual(guestsOf(event!), [], "its organiser is the owner's account itself");
+      assert.equal(event!.sendUpdates, "none");
+    },
+    { env: { OWNER_CALENDAR_EMAIL: FAKE_OWNER }, shops: makeShops(onMainCalendar) },
+  );
+  await withBridge(
+    async (app) => {
+      const { sessionId, proposalId } = await card(app);
+      assert.ok((await app.chat.confirm(sessionId, proposalId, noEmail)).ok);
+      assert.deepEqual(guestsOf(app.bridge!.created(CALENDAR_ID)[0]!), [FAKE_OWNER], "the organiser of an event on another calendar is that calendar");
+    },
+    { env: { OWNER_CALENDAR_EMAIL: FAKE_OWNER } },
+  );
+});
 
 test("the time that was just booked is gone for the next customer", () =>
   withBridge(async (app) => {

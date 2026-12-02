@@ -9,7 +9,8 @@ import { Ledger } from "../core/ledger";
 import { createLogger } from "../core/log";
 import { createOutboundFetch, describeProxy } from "../core/net";
 import { loadShops, ShopsError } from "../core/shops";
-import { InviteService } from "../mail/service";
+import { maskEmail } from "../core/util";
+import { InviteService, ownerInviteNotes } from "../mail/service";
 import { createApp } from "./http";
 
 let config: Config;
@@ -56,7 +57,14 @@ server.listen(config.port, config.bind, () => {
   for (const problem of calendarProblems(config, shops)) log.warn(problem);
   for (const shop of shops) {
     void booking.ping(shop).then((p) => {
-      if (!p.ok) log.warn(`the calendar of "${shop.id}" cannot be read: ${p.detail} (run: npm run doctor)`);
+      if (!p.ok) return log.warn(`the calendar of "${shop.id}" cannot be read: ${p.detail} (run: npm run doctor)`);
+      // The account that runs the script is known only now that the bridge has answered.
+      if (calendar.kind === "script") {
+        for (const note of ownerInviteNotes([shop], config.invites.ownerEmails, ownerEmail(), maskEmail)) {
+          if (note.warn) log.warn(note.text);
+          else log.info(note.text);
+        }
+      }
     });
   }
   if (mailer.mode === "smtp") {

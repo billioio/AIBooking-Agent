@@ -31,20 +31,16 @@ type Entry =
   | { kind: "proposal"; proposal: ProposalView }
   | { kind: "booking"; booking: BookingView; invite: InviteResult };
 
-interface Profile {
-  name: string;
-  phone: string;
-  email: string;
-}
+type GuestField = "name" | "phone" | "email";
 
-// One shop per link: /s/<slug>. Everything remembered on this device is kept per shop, except the customer's own details and language.
+// One shop per link: /s/<slug>. What this device keeps is kept per shop, except the access code and the language. The customer's own
+// details (name, phone, e-mail) are never kept: the confirmation card asks for them every time.
 const slug = /^\/s\/([a-z0-9-]+)/.exec(location.pathname)?.[1] ?? "";
 const KEY = {
   session: `tb.${slug}.session`,
   transcript: `tb.${slug}.transcript`,
   shop: `tb.${slug}.shop`,
   demo: `tb.${slug}.demo`,
-  profile: "tb.profile",
   code: "tb.code",
   lang: "tb.lang",
 };
@@ -63,6 +59,13 @@ const write = (key: string, value: unknown): void => {
     // private mode or full storage: the chat still works, it just won't survive a reload
   }
 };
+
+// An earlier version kept the customer's name, phone and e-mail on the device ("tb.profile"). Nothing reads it any more, so it goes.
+try {
+  localStorage.removeItem("tb.profile");
+} catch {
+  // storage is not available: there is nothing to remove
+}
 
 // The page language: ?lang=, then the customer's own choice, then their phone's language; otherwise the server's page language.
 function chooseLanguage(): Lang {
@@ -144,13 +147,6 @@ const oneService = (): boolean => shop?.services.length === 1;
 // "一對一服務・60 分鐘・NT$ 800": on a narrow screen the line breaks between its parts, never inside one ("NT$" apart from "800").
 const inParts = (text: string): Child[] => text.split(/(\s*[・·]\s*)/).map((part, index) => (index % 2 ? part : h("span", { class: "part" }, part)));
 
-// A name remembered from an earlier booking on this device: "John Smith" greets as "John", a Chinese name stays whole.
-function rememberedName(): string | undefined {
-  const name = read<Partial<Profile>>(KEY.profile, {}).name?.trim();
-  if (!name) return undefined;
-  return /^[\x20-\x7e]+$/.test(name) ? name.split(/\s+/)[0] : name;
-}
-
 // The first screen: avatar, greeting, the shop's cards and its tagline. It goes away with the first message.
 function renderHero(): void {
   const show = transcript.length === 0 && gateForm.hidden;
@@ -159,7 +155,7 @@ function renderHero(): void {
   if (!show) return;
   const t = S();
   const words = oneService() ? t.oneService : t;
-  $("hero-title").textContent = words.heroTitle(rememberedName());
+  $("hero-title").textContent = words.heroTitle;
   $("hero-intro").textContent = words.heroIntro(shop?.names[lang] ?? $("drawer-shop").textContent ?? "");
   const cards = shop?.starters?.[lang] ?? [];
   // An information card (a service and its price) is shown, not tapped; the other cards send their text as the customer's message.
@@ -317,20 +313,17 @@ function bookingCard(booking: BookingView, invite: InviteResult): HTMLElement {
 
 function proposalCard(proposal: ProposalView): HTMLElement {
   const t = S();
-  const profile = read<Partial<Profile>>(KEY.profile, {});
   const locked = proposal.locked;
-  const field = (name: keyof Profile, label: string, attrs: Attrs): HTMLElement =>
-    h("label", {}, h("span", {}, label), h("input", { name, value: locked?.[name] ?? profile[name] ?? "", readonly: Boolean(locked), ...attrs }));
+  const field = (name: GuestField, label: string, attrs: Attrs): HTMLElement =>
+    h("label", {}, h("span", {}, label), h("input", { name, value: locked?.[name] ?? "", readonly: Boolean(locked), ...attrs }));
   const error = h("p", { class: "error", role: "alert", hidden: true });
   const submitButton = h("button", { type: "submit", class: "btn primary" }, locked ? t.proposal.confirmAgain : t.proposal.confirm);
-  const remember = h("input", { type: "checkbox", name: "remember", checked: true });
   const fields = h(
     "fieldset",
     {},
     field("name", t.proposal.name, { autocomplete: "name", required: true, maxlength: "80" }),
     field("phone", t.proposal.phone, { type: "tel", autocomplete: "tel", placeholder: t.proposal.phonePlaceholder, required: true, inputmode: "tel" }),
     field("email", t.proposal.email, { type: "email", autocomplete: "email", placeholder: t.proposal.emailPlaceholder, inputmode: "email" }),
-    locked ? null : h("label", { class: "check" }, remember, h("span", {}, t.proposal.remember)),
   );
   const form = h("form", { novalidate: true }, fields, h("p", { class: "privacy" }, t.proposal.privacy), error, h("div", { class: "actions" }, submitButton, h("button", { type: "button", class: "btn ghost", "data-dismiss": true }, t.proposal.notNow)));
   const card = h(
@@ -378,8 +371,6 @@ function proposalCard(proposal: ProposalView): HTMLElement {
           return showError(S().tooManyBookings);
         }
         if (result.ok) {
-          if (remember.checked) write(KEY.profile, guest);
-          else localStorage.removeItem(KEY.profile);
           dropProposals();
           addEntry({ kind: "bot", text: result.text });
           addEntry({ kind: "booking", booking: result.booking, invite: result.invite });

@@ -629,7 +629,7 @@ button.starter:active {
   color: var(--muted);
   font-size: 0.85rem;
 }
-.card input:not([type="checkbox"]),
+.card input,
 .gate input {
   width: 100%;
   padding: 11px 12px;
@@ -642,14 +642,6 @@ button.starter:active {
 }
 .card input[readonly] {
   opacity: 0.75;
-}
-.card .check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.card .check > span {
-  margin: 0;
 }
 .card .privacy {
   margin: 8px 0 0;

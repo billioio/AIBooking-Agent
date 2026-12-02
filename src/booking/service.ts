@@ -64,6 +64,11 @@ export interface BookInput {
   proposalId: string;
   /** The customer's language (for the details they get back and the invite e-mail). */
   lang: Lang;
+  /**
+   * The shop owner's own calendar addresses: invited next to the customer, so every booking reaches the owner's phone whether or not the
+   * customer gave an e-mail address. An address the customer typed themselves is listed once.
+   */
+  ownerGuests?: Array<{ email: string; name?: string }>;
 }
 
 export class BookingService {
@@ -206,7 +211,10 @@ export class BookingService {
         lang,
       };
       try {
-        const attendees = this.deps.calendar.invitesGuests && guest.email ? [{ email: guest.email, name: guest.name }] : undefined;
+        const customer = guest.email ? [{ email: guest.email, name: guest.name }] : [];
+        const owner = (input.ownerGuests ?? []).filter(({ email }) => email.toLowerCase() !== guest.email?.toLowerCase());
+        const guests = [...customer, ...owner];
+        const attendees = this.deps.calendar.invitesGuests && guests.length > 0 ? guests : undefined;
         const created = await this.deps.calendar.createEvent(this.target(shop), {
           id: calendarEventId(shop.id, code),
           ...shopCalendarEntry(shop, service, booking, guest),
@@ -219,7 +227,7 @@ export class BookingService {
         this.deps.ledger.markConfirmed(code, created.id, this.nowMs());
         this.cache.clear(); // the calendar just changed
         this.deps.log.info("booking written to the calendar", { code, shop: shop.id, calendar: this.deps.calendar.kind, existed: created.existed });
-        return { ok: true, booking, eventId: created.id, link: created.link, existed: created.existed, invited: created.invited === true };
+        return { ok: true, booking, eventId: created.id, link: created.link, existed: created.existed, invited: created.invited === true && Boolean(guest.email) };
       } catch (error) {
         if (!(error instanceof CalendarError)) throw error;
         this.deps.log.warn("writing the booking to the calendar failed", { code, shop: shop.id, kind: error.code, definite: error.definite, error: error.message });

@@ -13,6 +13,7 @@ import type { BookingDetails, ShopInfo } from "../core/types";
 import { calendarEventId } from "../core/util";
 import { composeCustomerInvite } from "../mail/invite";
 import { explainMailError } from "../mail/mailer";
+import { ownerInviteNotes } from "../mail/service";
 
 const ok = (message: string): void => console.log(`  \x1b[32m✓\x1b[0m ${message}`);
 const warn = (message: string): void => console.log(`  \x1b[33m!\x1b[0m ${message}`);
@@ -114,7 +115,11 @@ async function doctor(argv: string[]): Promise<number> {
   try {
     await mailer.verify();
     if (mailer.mode === "smtp") ok(`logged in to ${config.mail.host}:${config.mail.port} as ${config.mail.user}: calendar invites are sent from that Gmail account`);
-    else if (mailer.mode === "script") ok(`the shop's notice goes to ${ownerEmail() ?? "your Gmail"} through the Apps Script bridge; each customer gets Google Calendar's own invitation`);
+    else if (mailer.mode === "script") {
+      ok(`the shop's notice goes to ${ownerEmail() ?? "your Gmail"} through the Apps Script bridge; each customer gets Google Calendar's own invitation`);
+      if (config.invites.ownerEmails.length === 0) ok(`every booking is written to the calendar of ${ownerEmail() ?? "your Google account"}: a phone signed in to that account shows it by itself. If your phone's Calendar app uses another Google account, set OWNER_CALENDAR_EMAIL to it`);
+      for (const note of ownerInviteNotes(shops, config.invites.ownerEmails, ownerEmail())) (note.warn ? warn : ok)(note.text);
+    }
     else warn(`demo mode: invites are saved as .eml files in ${config.mail.outboxDir}. Set APPS_SCRIPT_URL (recommended), or SMTP_USER and SMTP_PASS (a Gmail app password), to send real e-mail.`);
   } catch (error) {
     failures += 1;

@@ -449,6 +449,10 @@ test("config: mail, access code and limits are validated", () => {
   }
   assert.throws(() => loadConfig({ REMINDER_MINUTES: "x", TRUST_PROXY_HOPS: "9" }), (error) => error instanceof ConfigError && error.problems.length === 2, "all problems are reported at once");
   assert.throws(() => loadConfig({ CALENDAR_COPY_TO: "nope" }), /invalid address/);
+  assert.throws(() => loadConfig({ OWNER_CALENDAR_EMAIL: "nope" }), /OWNER_CALENDAR_EMAIL contains an invalid address/);
+  assert.throws(() => loadConfig({ OWNER_CALENDAR_EMAIL: "a@x.example, b@x.example, c@x.example" }), /two addresses at most/);
+  assert.deepEqual(loadConfig({ OWNER_CALENDAR_EMAIL: "Me@Phone.example, me@phone.example" }).invites.ownerEmails, ["Me@Phone.example"], "a repeated address is one address");
+  assert.deepEqual(loadConfig({}).invites.ownerEmails, [], "nobody is invited unless the owner names an address");
   const c = loadConfig({ SMTP_USER: "bot@gmail.com", SMTP_PASS: "abcd efgh ijkl mnop", MAIL_FROM: "Morning Light <bot@gmail.com>", LLM_API_KEY: "k", LLM_MODEL: "m" });
   assert.equal(c.mail.transport, "smtp");
   assert.equal(c.mail.pass, "abcdefghijklmnop");

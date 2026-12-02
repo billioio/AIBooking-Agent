@@ -19,11 +19,10 @@ export interface Strings {
   typing: string;
   menu: string;
   close: string;
-  /** "嗨，王小明！想預約什麼？" (the name is known from an earlier booking on this device) or "嗨！想預約什麼？". */
-  heroTitle(name?: string): string;
+  heroTitle: string;
   heroIntro(shop: string): string;
   /** The first screen of a shop with one service: there is nothing to choose, only a date and a time to give. */
-  oneService: { heroTitle(name?: string): string; heroIntro(shop: string): string; placeholder: string };
+  oneService: { heroTitle: string; heroIntro(shop: string): string; placeholder: string };
   disclaimer: string;
   /** What the menu's "services and prices" entry sends. */
   servicesQuestion: string;
@@ -49,7 +48,6 @@ export interface Strings {
     phonePlaceholder: string;
     email: string;
     emailPlaceholder: string;
-    remember: string;
     privacy: string;
     confirm: string;
     confirmAgain: string;
@@ -78,10 +76,10 @@ const zhTW: Strings = {
   typing: "助理正在輸入",
   menu: "選單",
   close: "關閉",
-  heroTitle: (name) => (name ? `嗨，${name}！想預約什麼？` : "嗨！想預約什麼？"),
+  heroTitle: "嗨！想預約什麼？",
   heroIntro: (shop) => `我是「${shop}」的 AI 預約助理。告訴我想預約的服務、日期與時間，我會即時查詢店家行事曆，有空檔就幫您預約。`,
   oneService: {
-    heroTitle: (name) => (name ? `嗨，${name}！想預約什麼時候？` : "嗨！想預約什麼時候？"),
+    heroTitle: "嗨！想預約什麼時候？",
     heroIntro: (shop) => `我是「${shop}」的 AI 預約助理。直接告訴我想預約的日期與時間，例如「明天下午 2 點 30 分」，我會即時查詢店家行事曆，有空檔就幫您預約。`,
     placeholder: "輸入想預約的日期與時間……",
   },
@@ -119,7 +117,6 @@ const zhTW: Strings = {
     phonePlaceholder: "0912 345 678",
     email: "Email（用來接收行事曆邀請）",
     emailPlaceholder: "you@gmail.com",
-    remember: "在這台裝置記住我的資料",
     privacy: "姓名、電話與 Email 只用於這筆預約，不會交給 AI 模型。",
     confirm: "確認預約",
     confirmAgain: "再次確認",
@@ -161,10 +158,10 @@ const en: Strings = {
   typing: "The assistant is typing",
   menu: "Menu",
   close: "Close",
-  heroTitle: (name) => (name ? `Hi ${name}! What would you like to book?` : "Hi! What would you like to book?"),
+  heroTitle: "Hi! What would you like to book?",
   heroIntro: (shop) => `I'm the AI booking assistant for ${shop}. Tell me the service, date and time you'd like. I'll check the shop's calendar in real time and book it if there's a free slot.`,
   oneService: {
-    heroTitle: (name) => (name ? `Hi ${name}! When would you like to book?` : "Hi! When would you like to book?"),
+    heroTitle: "Hi! When would you like to book?",
     heroIntro: (shop) => `I'm the AI booking assistant for ${shop}. Just tell me the date and time you'd like, for example “tomorrow at 2:30pm”. I'll check the shop's calendar in real time and book it if there's a free slot.`,
     placeholder: "Type the date and time you'd like…",
   },
@@ -202,7 +199,6 @@ const en: Strings = {
     phonePlaceholder: "0912 345 678 or +886 912 345 678",
     email: "E-mail (for the calendar invite)",
     emailPlaceholder: "you@gmail.com",
-    remember: "Remember my details on this device",
     privacy: "Your name, phone and e-mail are used only for this booking and are never given to the AI model.",
     confirm: "Confirm booking",
     confirmAgain: "Confirm again",

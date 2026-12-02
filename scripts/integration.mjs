@@ -167,7 +167,7 @@ try {
   });
 
   console.log("\nThrough the owner's Apps Script bridge: the real Code.gs behind a fake web app…");
-  bridgeStack = await startStack({ calendar: "script" });
+  bridgeStack = await startStack({ calendar: "script", env: { OWNER_CALENDAR_EMAIL: "phone@gmail.example" } });
   bridgeStack.busy(tomorrow, "14:00", "17:00", "加長服務 林小姐");
   await step("bridge mode: the status page and the chat use the owner's calendar, not the demo one", async () => {
     const status = await (await fetch(`${bridgeStack.appBase}/api/status`)).json();
@@ -188,14 +188,26 @@ try {
     const [event, ...others] = bridgeStack.events();
     assert(others.length === 0 && event.summary === "標準服務｜王小明" && event.start === taipeiMs(tomorrow, "17:00") && event.sendUpdates === "all", JSON.stringify(event));
     assert(event.attendees.some((a) => a.email === "ming@example.com"), "the customer is a guest of the event, so Google e-mails the invitation");
+    assert(event.attendees.some((a) => a.email === "phone@gmail.example" && !a.self && !a.organizer), "and so is the owner's phone-calendar account (OWNER_CALENDAR_EMAIL)");
     await waitFor(() => bridgeStack.bridge.mails.length >= 1, "the owner's notice");
     const [notice] = bridgeStack.bridge.mails;
     assert(bridgeStack.bridge.mails.length === 1 && notice.to.join() === bridgeStack.bridge.owner && notice.replyTo === "ming@example.com" && notice.subject.startsWith("新預約：標準服務｜王小明"), JSON.stringify(notice));
     assert(bridgeStack.mails.length === 0, "no e-mail of ours went anywhere else");
   });
+  await step("bridge mode: a customer who leaves the e-mail blank is booked, and Google invites the owner's phone-calendar account instead", async () => {
+    const s = (await bridgeStack.post("/api/sessions", { shop: SHOP, lang: "zh-TW", timeZone: "Asia/Taipei" })).data;
+    const card = (await bridgeStack.post("/api/chat", { sessionId: s.sessionId, message: "明天下午六點標準服務", lang: "zh-TW" })).data.proposal;
+    assert(card && card.timeLabel === "18:00", "a card for 18:00");
+    const done = await bridgeStack.post(`/api/proposals/${card.id}/confirm`, { sessionId: s.sessionId, name: "陳大文", phone: "0922 333 444" });
+    assert(done.status === 200 && done.data.ok && done.data.invite.state === "skipped" && done.data.invite.reason === "no_email", JSON.stringify(done));
+    assert(!JSON.stringify(done.data).includes("phone@gmail.example"), "the owner's address is not shown to the customer");
+    const event = bridgeStack.events().find((e) => e.start === taipeiMs(tomorrow, "18:00"));
+    assert(event && event.sendUpdates === "all" && event.attendees.some((a) => a.email === "phone@gmail.example" && !a.self && !a.organizer), JSON.stringify(event));
+    assert(!event.attendees.some((a) => a.email === "ming@example.com"), "and nobody else is invited");
+  });
   await step("bridge mode: no personal data in the server log, and the secret appears nowhere", async () => {
     const log = bridgeStack.logs.chat;
-    for (const secret of ["王小明", "ming@example.com", "0912 345 678", "912345678", bridgeStack.bridge.secret]) assert(!log.includes(secret), `the log contains ${secret}`);
+    for (const secret of ["王小明", "ming@example.com", "0912 345 678", "912345678", "陳大文", "922333444", "phone@gmail.example", bridgeStack.bridge.secret]) assert(!log.includes(secret), `the log contains ${secret}`);
   });
 } catch {
   failed = true;

@@ -93,7 +93,12 @@ export interface Config {
     copyTo: string[];
     timeoutMs: number;
   };
-  invites: { reminderMinutes: number; uidDomain: string };
+  invites: {
+    reminderMinutes: number;
+    uidDomain: string;
+    /** The owner's phone-calendar accounts (OWNER_CALENDAR_EMAIL): Google Calendar invites them to every booking, next to the customer. */
+    ownerEmails: string[];
+  };
   defaultPhoneCountryCode?: string;
   rateLimit: { chatPerMinute: number; confirmPerMinute: number; sessionsPerHour: number; bookingsPerDay: number; bookingsPerEmailPerDay: number };
   log: { level: LogLevel; format: "pretty" | "json" };
@@ -314,6 +319,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const copyTo = list("CALENDAR_COPY_TO");
   for (const address of copyTo) if (!isEmail(address)) problems.push(`CALENDAR_COPY_TO contains an invalid address: "${address}"`);
 
+  const ownerEmails = list("OWNER_CALENDAR_EMAIL").filter((address, i, all) => all.findIndex((other) => other.toLowerCase() === address.toLowerCase()) === i);
+  for (const address of ownerEmails) if (!isEmail(address)) problems.push(`OWNER_CALENDAR_EMAIL contains an invalid address: "${address}"`);
+  // The Apps Script bridge invites three people to one event at most (MAX_ATTENDEES in google-apps-script/Code.gs): the customer and two of these.
+  if (ownerEmails.length > 2) problems.push("OWNER_CALENDAR_EMAIL may list two addresses at most");
+
   const countryCode = text("DEFAULT_PHONE_COUNTRY_CODE").replace(/^\+/, "");
   if (countryCode && !/^\d{1,3}$/.test(countryCode)) problems.push("DEFAULT_PHONE_COUNTRY_CODE must be 1-3 digits, for example 886 or 65");
 
@@ -384,7 +394,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       copyTo,
       timeoutMs: smtpTimeoutMs,
     },
-    invites: { reminderMinutes, uidDomain: text("UID_DOMAIN", "ai-booking-chatbot.local") },
+    invites: { reminderMinutes, uidDomain: text("UID_DOMAIN", "ai-booking-chatbot.local"), ownerEmails },
     defaultPhoneCountryCode: countryCode || undefined,
     rateLimit,
     log: { level: logLevel, format: logFormat },
